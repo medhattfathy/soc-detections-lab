@@ -1,0 +1,10 @@
+// Title    : Azure Diagnostic Setting or Activity Log Alert Deleted
+// ID       : 9845e74e-a4e8-448b-ab30-0ae4dfaf90f9
+// Severity : critical | Status: test | Domain: cloud
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/azure-diagnostic-settings-deleted.yml
+sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+| where match(OperationNameValue, "(?i)(diagnosticSettings/delete|activityLogAlerts/delete|logProfiles/delete)")
+| where ActivityStatusValue="Success"
+| table _time, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId
+| sort - _time

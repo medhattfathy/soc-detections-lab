@@ -1,0 +1,14 @@
+// Title    : PowerShell Remote Download and Execution Pattern
+// ID       : 57059648-03f7-4f49-b0d1-339e2ec17604
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.execution
+// Source   : detections/execution/powershell-download-cradle.yml
+let Lookback = 24h;
+let Dl = dynamic(["DownloadString", "DownloadData", "Net.WebClient", "Invoke-RestMethod", "Invoke-WebRequest", "Start-BitsTransfer", "irm "]);
+let Exec = dynamic(["iex", "Invoke-Expression", "FromBase64String"]);
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine has_any (Dl) and ProcessCommandLine has_any (Exec)
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine, SHA256
+| order by Timestamp desc

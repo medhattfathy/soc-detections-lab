@@ -1,0 +1,14 @@
+// Title    : FortiGate SSL-VPN Login Success from Unexpected Country
+// ID       : 3faa3527-9b90-41d5-b479-2c025395c621
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.initial-access
+// Source   : detections/initial-access/fortigate-vpn-geo-anomaly.yml
+let Lookback = 24h;
+let ApprovedCountries = dynamic(["EG", "SA", "AE", "US", "GB", "DE"]); // Customize for your org
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Activity has_any ("ssl-login-ok", "tunnel-up")
+| extend Country = tostring(AdditionalExtensions)
+| where isnotempty(SourceIP) and not (ipv4_is_private(SourceIP))
+| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message
+| order by TimeGenerated desc

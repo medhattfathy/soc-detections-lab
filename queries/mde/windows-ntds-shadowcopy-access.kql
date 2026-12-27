@@ -1,0 +1,12 @@
+// Title    : Active Directory Database (NTDS.dit) Extraction Activity
+// ID       : 2ab94f5a-2672-4c30-916f-49ebaccfab06
+// Severity : critical | Status: test | Domain: endpoint
+// Tags     : attack.credential-access
+// Source   : detections/credential-access/windows-ntds-shadowcopy-access.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where (FileName =~ "ntdsutil.exe" and ProcessCommandLine has_any ("ifm", "create full", "ntds"))
+   or ProcessCommandLine has "ntds.dit"
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc

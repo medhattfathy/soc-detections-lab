@@ -1,0 +1,28 @@
+title: Suspicious Linux Interactive Shell Redirection Pattern
+id: 0b5139fd-1917-4d97-9672-b379d55c1f08
+status: experimental
+description: Detects shell or scripting interpreter command lines containing common
+  socket/pipe redirection patterns indicative of unauthorized remote shell sessions
+  on Linux endpoints.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.execution
+- attack.command-and-control
+logsource:
+  category: process_creation
+  product: linux
+detection:
+  selection:
+    CommandLine|contains:
+    - /dev/tcp/
+    - mkfifo
+    - nc -e
+    - ncat -e
+    - 'socat '
+  condition: selection
+falsepositives:
+- Authorized penetration testing or troubleshooting in isolated lab environments
+level: critical

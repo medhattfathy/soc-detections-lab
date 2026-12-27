@@ -1,0 +1,10 @@
+// Title    : Active Directory Database (NTDS.dit) Extraction Activity
+// ID       : 2ab94f5a-2672-4c30-916f-49ebaccfab06
+// Severity : critical | Status: test | Domain: endpoint
+// Tags     : attack.credential-access
+// Source   : detections/credential-access/windows-ntds-shadowcopy-access.yml
+event_simpleName=ProcessRollup2
+| where (match(ImageFileName, "(?i)\\ntdsutil\.exe$") AND match(CommandLine, "(?i)(ifm|create\s+full|ntds)"))
+   OR match(CommandLine, "(?i)ntds\.dit")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time

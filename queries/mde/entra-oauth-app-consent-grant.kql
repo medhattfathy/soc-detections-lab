@@ -1,0 +1,18 @@
+// Title    : Risky OAuth Application Consent Grant in Entra ID
+// ID       : ed65886b-9486-4d7f-9268-487b53747625
+// Severity : high | Status: test | Domain: cloud
+// Tags     : attack.persistence, attack.initial-access
+// Source   : detections/persistence/entra-oauth-app-consent-grant.yml
+let Lookback = 24h;
+let ApprovedApps = dynamic([]); // Add sanctioned enterprise app IDs
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName in ("Consent to application", "Add OAuth2PermissionGrant")
+| where Result == "success"
+| extend AppName = tostring(TargetResources[0].displayName),
+         AppId = tostring(TargetResources[0].id),
+         Actor = tostring(InitiatedBy.user.userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress)
+| where AppId !in (ApprovedApps)
+| project TimeGenerated, Actor, ActorIP, OperationName, AppName, AppId, Category
+| order by TimeGenerated desc

@@ -1,0 +1,12 @@
+-- Title    : PowerShell Remote Download and Execution Pattern
+-- ID       : 57059648-03f7-4f49-b0d1-339e2ec17604
+-- Severity : high | Status: test | Domain: endpoint
+-- Tags     : attack.execution
+-- Source   : detections/execution/powershell-download-cradle.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND procName IN ("powershell.exe","pwsh.exe")
+  AND (cmdLine CONTAIN "DownloadString" OR cmdLine CONTAIN "WebClient" OR cmdLine CONTAIN "Invoke-WebRequest" OR cmdLine CONTAIN "Invoke-RestMethod")
+  AND (cmdLine CONTAIN "IEX" OR cmdLine CONTAIN "Invoke-Expression" OR cmdLine CONTAIN "FromBase64String")
+GROUP BY hostName, user, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

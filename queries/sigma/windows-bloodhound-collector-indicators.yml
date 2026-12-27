@@ -1,0 +1,25 @@
+title: Anomalous Active Directory Graph Enumeration Tooling
+id: ee5f7bc2-4deb-4b11-9663-f5b6efe5faf2
+status: test
+description: Detects execution of known directory-graph collection arguments or zip
+  outputs characteristic of automated AD privilege-path mapping.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.discovery
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - CollectionMethod
+    - SharpHound
+    - Invoke-BloodHound
+    - BloodHound
+  condition: selection
+falsepositives:
+- Authorized red-team assessments or AD security posture audits
+level: high

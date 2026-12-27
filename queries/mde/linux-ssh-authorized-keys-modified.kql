@@ -1,0 +1,11 @@
+// Title    : Unexpected Modification of Linux SSH authorized_keys
+// ID       : 895bd336-24a5-4ff9-b8e5-ecd9e8138128
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.persistence, attack.lateral-movement
+// Source   : detections/persistence/linux-ssh-authorized-keys-modified.yml
+let Lookback = 24h;
+DeviceFileEvents
+| where Timestamp > ago(Lookback)
+| where FolderPath endswith "/.ssh" and FileName == "authorized_keys"
+| project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FolderPath, FileName, ActionType
+| order by Timestamp desc

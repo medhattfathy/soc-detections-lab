@@ -1,0 +1,51 @@
+title: Bulk SharePoint or OneDrive File Download Spike
+id: 4c99526f-cbc0-457d-95cb-a8ec67ba8aa9
+status: experimental
+description: Detects unusually high volume of file downloads or sync operations from SharePoint Online / OneDrive by a single user within one hour.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: medium
+response_sla: 20m
+tags:
+- attack.exfiltration
+- attack.collection
+data_sources:
+- m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation:
+    - FileDownloaded
+    - FileSyncDownloadedFull
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet Threshold = 150;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application in (\"Microsoft SharePoint Online\", \"Microsoft OneDrive for Business\")\n| where ActionType in (\"FileDownloaded\", \"FileSyncDownloadedFull\")\n| summarize Downloads = count(), UniqueSites = dcount(tostring(RawEventData.SiteUrl)),\n            SampleFiles = make_set(tostring(RawEventData.SourceFileName), 10)\n    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)\n| where Downloads >= Threshold\n| order by Downloads desc\n"
+  crowdstrike: 'sourcetype="o365:*" OR event_simpleName=Office365Audit
+
+    | search Operation IN ("FileDownloaded", "FileSyncDownloadedFull")
+
+    | bucket _time span=1h
+
+    | stats count as Downloads dc(SiteUrl) as UniqueSites values(SourceFileName) as SampleFiles by _time, UserId, ClientIP
+
+    | where Downloads >= 150
+
+    | sort - Downloads
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"O365-SharePoint-FileDownloaded\", \"O365-SharePoint-FileSyncDownloadedFull\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 150 WITHIN 60 MINUTE\n"
+falsepositives:
+- New laptop OneDrive full sync or legitimate project migration
+tuning_notes:
+- Baseline normal hourly download counts per department and prioritize unmanaged devices or foreign IPs.
+triage_steps:
+- Confirm whether the device is corporate-managed and check downloaded file sensitivity.
+- Check for recent resignation/HR flags or suspicious sign-ins.
+containment:
+- Revoke sessions if compromised; restrict unmanaged device downloads via Conditional Access.
+references: []

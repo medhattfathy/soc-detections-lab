@@ -1,0 +1,76 @@
+title: Exchange Transport Rule or External Auto-Forwarding Enabled
+id: 5904e79a-d879-40ac-b940-37060218562f
+status: experimental
+description: Detects tenant-level Exchange transport rules or mailbox SMTP forwarding settings redirecting mail to external addresses.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.persistence
+- attack.exfiltration
+data_sources:
+- m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation:
+    - New-TransportRule
+    - Set-TransportRule
+    - Set-Mailbox
+    Parameters|contains:
+    - RedirectMessageTo
+    - ForwardingSmtpAddress
+    - BlindCopyTo
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    let InternalDomain = "example.com"; // Replace with your corporate domain
+
+    CloudAppEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where Application == "Microsoft Exchange Online"
+
+    | where ActionType in ("New-TransportRule", "Set-TransportRule", "Set-Mailbox")
+
+    | extend Params = tostring(RawEventData.Parameters)
+
+    | where Params has_any ("RedirectMessageTo", "ForwardingSmtpAddress", "BlindCopyTo")
+
+    | where Params !contains InternalDomain
+
+    | project Timestamp, AccountId, IPAddress, CountryCode, ActionType, Params
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'sourcetype="o365:*" OR event_simpleName=Office365Audit
+
+    | search Operation IN ("New-TransportRule", "Set-TransportRule", "Set-Mailbox")
+
+    | where match(Parameters, "(?i)(RedirectMessageTo|ForwardingSmtpAddress|BlindCopyTo)")
+
+    | table _time, UserId, ClientIP, Operation, Parameters
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"O365-Exchange-New-TransportRule\", \"O365-Exchange-Set-TransportRule\", \"O365-Exchange-Set-Mailbox\")\n  AND (rawEventMsg CONTAIN \"RedirectMessageTo\" OR rawEventMsg CONTAIN \"ForwardingSmtpAddress\" OR rawEventMsg CONTAIN \"BlindCopyTo\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Approved mail routing to verified external ticketing or archiving platforms
+tuning_notes:
+- Exclude documented partner/vendor archiving domains strictly.
+triage_steps:
+- Inspect target external address and scope of affected mailboxes.
+- Check preceding sign-in logs for account takeover.
+containment:
+- Remove unauthorized transport/forwarding rule and check mail logs for data already forwarded externally.
+references: []

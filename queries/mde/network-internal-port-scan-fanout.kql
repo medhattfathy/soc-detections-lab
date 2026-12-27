@@ -1,0 +1,15 @@
+// Title    : Internal Host Performing Rapid Port or Host Scan
+// ID       : 19e1074e-0c68-45c0-9e79-24582cf60bb6
+// Severity : medium | Status: experimental | Domain: network
+// Tags     : attack.discovery
+// Source   : detections/discovery/network-internal-port-scan-fanout.yml
+let Lookback = 24h;
+let ApprovedScanners = dynamic([]); // Add Nessus/Qualys/OpenVAS scanner IPs
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and SourceIP !in (ApprovedScanners)
+| where ipv4_is_private(SourceIP) and ipv4_is_private(DestinationIP)
+| summarize DistinctPorts = dcount(DestinationPort), DistinctHosts = dcount(DestinationIP), Hits = count()
+    by SourceIP, bin(TimeGenerated, 5m)
+| where DistinctPorts >= 30 or DistinctHosts >= 25
+| order by DistinctHosts desc, DistinctPorts desc

@@ -1,0 +1,10 @@
+-- Title    : Suspicious PowerShell Script-Scanning Evasion Indicators
+-- ID       : 12f8647e-f7df-4a01-bbb1-a82a23099937
+-- Severity : high | Status: experimental | Domain: endpoint
+-- Tags     : attack.defense-evasion, attack.execution
+-- Source   : detections/defense-evasion/windows-amsi-scriptblock-bypass.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-PowerShell-4104")
+  AND (cmdLine CONTAIN "amsiInitFailed" OR cmdLine CONTAIN "AmsiUtils" OR cmdLine CONTAIN "EtwEventWrite")
+GROUP BY hostName, user, eventType
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

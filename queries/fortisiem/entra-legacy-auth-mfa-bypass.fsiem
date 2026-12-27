@@ -1,0 +1,10 @@
+-- Title    : Successful Entra ID Sign-In via Legacy Authentication Protocol
+-- ID       : 81a13a9b-70ff-49de-a361-e7b860e9cd43
+-- Severity : high | Status: test | Domain: identity
+-- Tags     : attack.initial-access, attack.defense-evasion
+-- Source   : detections/initial-access/entra-legacy-auth-mfa-bypass.yml
+phEventCategory = 2
+  AND eventType = "Azure-AD-SignIn-Success"
+  AND clientApp IN ("IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Exchange ActiveSync")
+GROUP BY user, srcIpAddr, clientApp
+CONDITION: COUNT(*) >= 1 WITHIN 15 MINUTE

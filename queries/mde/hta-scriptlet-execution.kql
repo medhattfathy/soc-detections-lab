@@ -1,0 +1,12 @@
+// Title    : MSHTA or Regsvr32 Executing Scriptlet or Temp Payload
+// ID       : 534efd30-7e80-4a04-a694-ed90238a1a87
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.execution, attack.defense-evasion
+// Source   : detections/execution/hta-scriptlet-execution.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("mshta.exe", "regsvr32.exe")
+| where ProcessCommandLine has_any ("javascript:", "vbscript:", "scrobj.dll", "\Temp\", "\AppData\", "http://", "https://")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256
+| order by Timestamp desc

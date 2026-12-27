@@ -1,0 +1,24 @@
+title: Active Directory Database (NTDS.dit) Extraction Activity
+id: 2ab94f5a-2672-4c30-916f-49ebaccfab06
+status: test
+description: Detects use of `ntdsutil` or shadow-copy utilities referencing `ntds.dit`,
+  signaling attempted domain-wide credential dumping.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.credential-access
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - ntds.dit
+    - ifm
+    - create full
+  condition: selection
+falsepositives:
+- Scheduled authorized domain-controller backup jobs
+level: critical

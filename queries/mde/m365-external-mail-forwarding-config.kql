@@ -1,0 +1,16 @@
+// Title    : Exchange Transport Rule or External Auto-Forwarding Enabled
+// ID       : 5904e79a-d879-40ac-b940-37060218562f
+// Severity : high | Status: experimental | Domain: cloud
+// Tags     : attack.persistence, attack.exfiltration
+// Source   : detections/persistence/m365-external-mail-forwarding-config.yml
+let Lookback = 24h;
+let InternalDomain = "example.com"; // Replace with your corporate domain
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online"
+| where ActionType in ("New-TransportRule", "Set-TransportRule", "Set-Mailbox")
+| extend Params = tostring(RawEventData.Parameters)
+| where Params has_any ("RedirectMessageTo", "ForwardingSmtpAddress", "BlindCopyTo")
+| where Params !contains InternalDomain
+| project Timestamp, AccountId, IPAddress, CountryCode, ActionType, Params
+| order by Timestamp desc

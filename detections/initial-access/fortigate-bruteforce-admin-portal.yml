@@ -1,0 +1,49 @@
+title: High-Rate Failed Logins Against FortiGate Admin Interface
+id: 8c4bcb1b-61b1-4c8b-a7fa-9a828fdad314
+status: test
+description: Detects repeated failed administrative login attempts against FortiGate management interfaces from a single source IP.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: network
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.initial-access
+- attack.credential-access
+data_sources:
+- firewall_audit
+logsource:
+  category: authentication
+  product: firewall
+detection:
+  selection:
+    action: login
+    status: failed
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and Activity has \"login\" and Message has \"failed\"\n| summarize Attempts = count(), Users = make_set(DestinationUserName, 10)\n    by SourceIP, DeviceName, bin(TimeGenerated, 10m)\n| where Attempts >= 10\n| order by Attempts desc\n"
+  crowdstrike: 'sourcetype="fortigate:*"
+
+    | search subtype="system" action="login" status="failed"
+
+    | bucket _time span=10m
+
+    | stats count as Attempts values(user) as Users by _time, devname, srcip
+
+    | where Attempts >= 10
+
+    | sort - Attempts
+
+    '
+  fortisiem: "phEventCategory = 2\n  AND reptVendor = \"Fortinet\"\n  AND eventType = \"FortiGate-admin-login-fail\"\nGROUP BY hostName, srcIpAddr\nCONDITION: COUNT(*) >= 10 WITHIN 10 MINUTE\n"
+falsepositives:
+- Authorized admin automation script using outdated credentials
+tuning_notes:
+- Verify management interfaces are restricted to internal admin subnets only.
+triage_steps:
+- Check whether any successful login occurred from the same IP after the burst.
+containment:
+- Block attacking IP and remove public exposure of firewall management ports immediately.
+references: []

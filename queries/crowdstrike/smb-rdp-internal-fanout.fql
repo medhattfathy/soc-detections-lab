@@ -1,0 +1,12 @@
+// Title    : Internal SMB or RDP Connection Fan-Out
+// ID       : a792fc3e-8bc8-414f-9681-7e980e040772
+// Severity : high | Status: test | Domain: network
+// Tags     : attack.lateral-movement
+// Source   : detections/lateral-movement/smb-rdp-internal-fanout.yml
+event_simpleName=NetworkConnectIP4
+| where RemotePort IN (445, 3389)
+| where cidrmatch("10.0.0.0/8", RemoteAddressIP4) OR cidrmatch("192.168.0.0/16", RemoteAddressIP4) OR cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+| bucket _time span=15m
+| stats dc(RemoteAddressIP4) as TargetHosts values(RemotePort) as Ports values(RemoteAddressIP4) as Targets by _time, ComputerName
+| where TargetHosts >= 8
+| sort - TargetHosts

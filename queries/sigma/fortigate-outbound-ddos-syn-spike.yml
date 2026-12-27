@@ -1,0 +1,22 @@
+title: Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+id: 7ad07379-f11e-481d-8f10-527bca80ab18
+status: experimental
+description: Detects an internal host generating an extreme burst of outbound sessions
+  to one external IP in a short interval, consistent with flooding or denial-of-service
+  abuse.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.impact
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection:
+    session_count_gte: 500
+  condition: selection
+falsepositives:
+- Authorized load testing or high-concurrency CDN/API gateway servers
+level: high

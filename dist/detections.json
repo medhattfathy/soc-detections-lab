@@ -1,7 +1,61 @@
 {
   "schema_version": 2,
-  "count": 14,
+  "count": 60,
   "rules": [
+    {
+      "path": "detections/credential-access/windows-ntds-shadowcopy-access.yml",
+      "slug": "windows-ntds-shadowcopy-access",
+      "tactic": "credential-access",
+      "title": "Active Directory Database (NTDS.dit) Extraction Activity",
+      "id": "2ab94f5a-2672-4c30-916f-49ebaccfab06",
+      "status": "test",
+      "description": "Detects use of `ntdsutil` or shadow-copy utilities referencing `ntds.dit`, signaling attempted domain-wide credential dumping.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "ntds.dit",
+            "ifm",
+            "create full"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where (FileName =~ \"ntdsutil.exe\" and ProcessCommandLine has_any (\"ifm\", \"create full\", \"ntds\"))\n   or ProcessCommandLine has \"ntds.dit\"\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where (match(ImageFileName, \"(?i)\\\\ntdsutil\\.exe$\") AND match(CommandLine, \"(?i)(ifm|create\\s+full|ntds)\"))\n   OR match(CommandLine, \"(?i)ntds\\.dit\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (cmdLine CONTAIN \"ntds.dit\" OR (procName ENDSWITH \"ntdsutil.exe\" AND cmdLine CONTAIN \"ifm\"))\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Scheduled authorized domain-controller backup jobs"
+      ],
+      "tuning_notes": [
+        "Exclude verified AD backup service accounts only on approved backup schedules."
+      ],
+      "triage_steps": [
+        "Treat as severe incident on Domain Controllers; inspect output staging paths and outbound transfers."
+      ],
+      "containment": [
+        "Isolate affected DC if unauthorized, engage IR leadership, and plan krbtgt/privileged credential rotation."
+      ],
+      "references": []
+    },
     {
       "path": "detections/credential-access/suspicious-lsass-access.yml",
       "slug": "suspicious-lsass-access",
@@ -69,6 +123,454 @@
       "references": []
     },
     {
+      "path": "detections/credential-access/entra-mfa-fatigue-burst.yml",
+      "slug": "entra-mfa-fatigue-burst",
+      "tactic": "credential-access",
+      "title": "MFA Push Fatigue Burst Followed by Sign-In Success",
+      "id": "20322380-de16-407b-8ffa-2f48cc848bc9",
+      "status": "test",
+      "description": "Detects multiple failed or denied MFA challenges for a single account in a short window followed by a successful login, indicating possible MFA prompt bombing.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "identity",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.credential-access",
+        "attack.initial-access"
+      ],
+      "data_sources": [
+        "entra_signin"
+      ],
+      "logsource": {
+        "category": "authentication",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "ResultType": [
+            "500121",
+            "50074",
+            "50076"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet MfaFails = SigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType in (\"500121\", \"50074\", \"50076\")\n| summarize FailCount = count(), FailIPs = make_set(IPAddress, 5), FirstFail = min(TimeGenerated), LastFail = max(TimeGenerated)\n    by UserPrincipalName, bin(TimeGenerated, 15m)\n| where FailCount >= 5;\nlet Successes = SigninLogs\n| where TimeGenerated > ago(Lookback) and ResultType == \"0\"\n| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress, AppDisplayName;\nMfaFails\n| join kind=inner Successes on UserPrincipalName\n| where SuccessTime between (FirstFail .. (LastFail + 15m))\n| project FirstFail, LastFail, SuccessTime, UserPrincipalName, FailCount, FailIPs, SuccessIP, AppDisplayName\n| order by SuccessTime desc\n",
+        "crowdstrike": "sourcetype=\"azure:signin\" OR event_simpleName=EntraSignIn\n| bucket _time span=15m\n| stats count(eval(ResultType=\"500121\" OR ResultType=\"50074\" OR ResultType=\"50076\")) as MfaFails\n        count(eval(ResultType=\"0\")) as SuccessCount\n        values(IPAddress) as IPs by _time, UserPrincipalName\n| where MfaFails >= 5 AND SuccessCount >= 1\n| sort - MfaFails\n",
+        "fortisiem": "phEventCategory = 2\n  AND eventType IN (\"Azure-AD-MFA-Fail\", \"Azure-AD-SignIn-Success\")\nGROUP BY user\nCONDITION: COUNT(WHERE status=\"mfa_fail\") >= 5 AND COUNT(WHERE status=\"success\") >= 1 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "User experiencing cellular delay or repeatedly retrying a misconfigured authenticator prompt"
+      ],
+      "tuning_notes": [
+        "Lower threshold to 3 denials for privileged administrator accounts."
+      ],
+      "triage_steps": [
+        "Contact the user immediately to verify whether they approved the prompt intentionally.",
+        "Compare the source IP/ASN of denied prompts versus the successful login."
+      ],
+      "containment": [
+        "Immediately revoke refresh tokens, reset password, temporarily block sign-in if unconfirmed, and switch user to phishing-resistant MFA."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/credential-access/windows-registry-hive-save.yml",
+      "slug": "windows-registry-hive-save",
+      "tactic": "credential-access",
+      "title": "Windows Credential Registry Hive Export via reg.exe",
+      "id": "cc70f2a7-31a4-4d48-9723-d1b16b448e88",
+      "status": "test",
+      "description": "Detects attempts to save or export the `SAM`, `SECURITY`, or `SYSTEM` registry hives to disk, commonly used to extract offline password hashes.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_tool": {
+          "Image|endswith": "\\reg.exe"
+        },
+        "selection_cmd": {
+          "CommandLine|contains": [
+            " save ",
+            " export "
+          ]
+        },
+        "selection_hive": {
+          "CommandLine|contains": [
+            "hklm\\sam",
+            "hklm\\security",
+            "hklm\\system"
+          ]
+        },
+        "condition": "selection_tool and selection_cmd and selection_hive"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName =~ \"reg.exe\"\n| where ProcessCommandLine has_any (\" save \", \" export \")\n| where ProcessCommandLine has_any (\"sam\", \"security\", \"system\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2 ImageFileName=\"*\\reg.exe\"\n| where match(CommandLine, \"(?i)\\s(save|export)\\s\")\n| where match(CommandLine, \"(?i)hklm\\\\(sam|security|system)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName ENDSWITH \"reg.exe\"\n  AND (cmdLine CONTAIN \" save \" OR cmdLine CONTAIN \" export \")\n  AND (cmdLine CONTAIN \"sam\" OR cmdLine CONTAIN \"security\" OR cmdLine CONTAIN \"system\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Rare approved forensic acquisition or backup scripts"
+      ],
+      "tuning_notes": [
+        "Suppress only with active IR/change ticket verification."
+      ],
+      "triage_steps": [
+        "Check if exported hive files were archived or transferred off-host.",
+        "Identify initiating user and remote session origin."
+      ],
+      "containment": [
+        "Isolate host immediately and rotate local admin and exposed domain credentials."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/azure-diagnostic-settings-deleted.yml",
+      "slug": "azure-diagnostic-settings-deleted",
+      "tactic": "defense-evasion",
+      "title": "Azure Diagnostic Setting or Activity Log Alert Deleted",
+      "id": "9845e74e-a4e8-448b-ab30-0ae4dfaf90f9",
+      "status": "test",
+      "description": "Detects deletion or disabling of Azure diagnostic settings or log alerts, which blinds security monitoring across cloud subscriptions.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "azure_activity"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationNameValue": [
+            "Microsoft.Insights/diagnosticSettings/delete",
+            "Microsoft.Insights/activityLogAlerts/delete"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nAzureActivity\n| where TimeGenerated > ago(Lookback)\n| where OperationNameValue has_any (\"diagnosticSettings/delete\", \"activityLogAlerts/delete\", \"logProfiles/delete\")\n| where ActivityStatusValue == \"Success\"\n| project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId = _ResourceId\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:activity\" OR event_simpleName=AzureActivityEvent\n| where match(OperationNameValue, \"(?i)(diagnosticSettings/delete|activityLogAlerts/delete|logProfiles/delete)\")\n| where ActivityStatusValue=\"Success\"\n| table _time, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Azure-DiagnosticSettings-Delete\", \"Azure-ActivityLogAlert-Delete\")\nGROUP BY user, srcIpAddr, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Approved decommissioning of legacy logging sinks during migration"
+      ],
+      "tuning_notes": [
+        "Require change-ticket correlation for any diagnostic deletion."
+      ],
+      "triage_steps": [
+        "Check whether logging export stopped to Sentinel/SIEM.",
+        "Audit all recent actions by the caller IP and account."
+      ],
+      "containment": [
+        "Restore diagnostic settings immediately and investigate the caller principal for compromise."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/entra-conditional-access-modified.yml",
+      "slug": "entra-conditional-access-modified",
+      "tactic": "defense-evasion",
+      "title": "Entra ID Conditional Access Policy Modified or Disabled",
+      "id": "3e15adf9-a7e2-4150-882a-e9d5cf433ad0",
+      "status": "test",
+      "description": "Detects updates, disabling, or deletion of Conditional Access policies that enforce MFA, compliant devices, or geographic access restrictions.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "entra_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationName": [
+            "Update conditional access policy",
+            "Delete conditional access policy"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName has_any (\"conditional access policy\")\n| where Result == \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress),\n         PolicyName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, Actor, ActorIP, OperationName, PolicyName, ModifiedProps = tostring(TargetResources[0].modifiedProperties)\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:audit\" OR event_simpleName=EntraAuditEvent\n| where match(OperationName, \"(?i)conditional access policy\") AND Result=\"success\"\n| table _time, InitiatedByUser, SourceIP, OperationName, PolicyName\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-UpdateConditionalAccessPolicy\", \"Azure-AD-DeleteConditionalAccessPolicy\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Planned Identity/IAM policy updates performed during scheduled change windows"
+      ],
+      "tuning_notes": [
+        "Monitor specifically for state transitions from `enabled` to `disabled` or added exclusion groups."
+      ],
+      "triage_steps": [
+        "Diff before/after JSON values in `ModifiedProps` to identify widened exclusions or disabled MFA.",
+        "Verify change ticket authorization."
+      ],
+      "containment": [
+        "Restore the previous policy state immediately and investigate the modifying admin account."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/fortigate-syslog-config-changed.yml",
+      "slug": "fortigate-syslog-config-changed",
+      "tactic": "defense-evasion",
+      "title": "FortiGate Syslog or SIEM Logging Configuration Modified",
+      "id": "050feb0d-054b-4651-bd9c-1b5246c05c62",
+      "status": "experimental",
+      "description": "Detects disabling or redirection of FortiGate syslog/FortiAnalyzer log forwarding, which interrupts SIEM visibility.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "network",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "firewall_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "cfgpath": "log.syslogd.setting"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and Message has_any (\"log.syslogd\", \"log.fortianalyzer\")\n| where Message has_any (\"disable\", \"Delete\", \"server\")\n| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Message\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\"\n| search subtype=\"system\"\n| where match(cfgpath, \"(?i)log\\.(syslogd|fortianalyzer)\")\n| table _time, devname, user, srcip, action, cfgpath, msg\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND reptVendor = \"Fortinet\"\n  AND (rawEventMsg CONTAIN \"log.syslogd\" OR rawEventMsg CONTAIN \"log.fortianalyzer\")\nGROUP BY hostName, user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Scheduled SIEM collector IP migration"
+      ],
+      "tuning_notes": [
+        "Verify against active SIEM maintenance records."
+      ],
+      "triage_steps": [
+        "Check heartbeat/EPS drop for the affected firewall inside FortiSIEM."
+      ],
+      "containment": [
+        "Restore original syslog forwarding immediately and investigate the modifying admin account."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/m365-audit-logging-disabled.yml",
+      "slug": "m365-audit-logging-disabled",
+      "tactic": "defense-evasion",
+      "title": "Microsoft 365 Unified or Mailbox Audit Logging Disabled",
+      "id": "9ef010ed-5dd0-45e9-82cb-1b273138165f",
+      "status": "test",
+      "description": "Detects administrative actions that disable tenant-wide Unified Audit Logging or individual mailbox auditing to conceal malicious activity.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection": {
+          "Operation": [
+            "Set-AdminAuditLogConfig",
+            "Set-Mailbox"
+          ],
+          "Parameters|contains": [
+            "AuditDisabled",
+            "UnifiedAuditLogIngestionEnabled"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Exchange Online\"\n| where ActionType in (\"Set-AdminAuditLogConfig\", \"Set-Mailbox\")\n| extend Params = tostring(RawEventData.Parameters)\n| where Params has_any (\"UnifiedAuditLogIngestionEnabled\", \"AuditDisabled\", \"AuditEnabled\")\n| where Params has_any (\"False\", \"True\")\n| project Timestamp, AccountDisplayName, AccountId, IPAddress, ActionType, Params\n| order by Timestamp desc\n",
+        "crowdstrike": "sourcetype=\"o365:*\" OR event_simpleName=Office365Audit\n| search Operation IN (\"Set-AdminAuditLogConfig\", \"Set-Mailbox\")\n| where match(Parameters, \"(?i)(UnifiedAuditLogIngestionEnabled|AuditDisabled|AuditEnabled)\")\n| table _time, UserId, ClientIP, Operation, Parameters\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"O365-Exchange-Set-AdminAuditLogConfig\", \"O365-Exchange-Set-Mailbox\")\n  AND (rawEventMsg CONTAIN \"UnifiedAuditLogIngestionEnabled\" OR rawEventMsg CONTAIN \"AuditDisabled\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Rare sanctioned maintenance during tenant reconfiguration"
+      ],
+      "tuning_notes": [
+        "Verify parameter value explicitly reflects disabling auditing (`False` for enabled flag / `True` for disabled flag)."
+      ],
+      "triage_steps": [
+        "Check who modified auditing and review all admin actions performed in the prior 2 hours."
+      ],
+      "containment": [
+        "Re-enable audit logging immediately, revoke modifying admin sessions, and initiate incident response."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/execution/linux-reverse-shell-pattern.yml",
+      "slug": "linux-reverse-shell-pattern",
+      "tactic": "execution",
+      "title": "Suspicious Linux Interactive Shell Redirection Pattern",
+      "id": "0b5139fd-1917-4d97-9672-b379d55c1f08",
+      "status": "experimental",
+      "description": "Detects shell or scripting interpreter command lines containing common socket/pipe redirection patterns indicative of unauthorized remote shell sessions on Linux endpoints.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.execution",
+        "attack.command-and-control"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "linux"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "/dev/tcp/",
+            "mkfifo",
+            "nc -e",
+            "ncat -e",
+            "socat "
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where ProcessCommandLine has_any (\"/dev/tcp/\", \"mkfifo\", \"nc -e\", \"ncat -e\", \"bash -i\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(CommandLine, \"(/dev/tcp/|mkfifo|\\bnc\\s+-e|\\bncat\\s+-e|bash\\s+-i)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Linux-Auditd-EXECVE\", \"Syslog-Process-Create\")\n  AND (cmdLine CONTAIN \"/dev/tcp/\" OR cmdLine CONTAIN \"mkfifo\" OR cmdLine CONTAIN \"nc -e\" OR cmdLine CONTAIN \"bash -i\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized penetration testing or troubleshooting in isolated lab environments"
+      ],
+      "tuning_notes": [
+        "Exclude approved lab/testing subnets strictly with active engagement windows."
+      ],
+      "triage_steps": [
+        "Identify the parent web/application service that spawned the shell and target destination IP."
+      ],
+      "containment": [
+        "Isolate host, kill unauthorized shell sessions, and patch the initial entry service."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/impact/ransomware-shadowcopy-deletion.yml",
+      "slug": "ransomware-shadowcopy-deletion",
+      "tactic": "impact",
+      "title": "Volume Shadow Copy or Backup Recovery Deletion",
+      "id": "2feeb9ba-13a7-45e1-9d86-6a96f3a87973",
+      "status": "test",
+      "description": "Detects built-in recovery utilities deleting Volume Shadow Copies, disabling Windows Recovery, or purging backups — a classic pre-encryption ransomware signal.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.impact",
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "delete shadows",
+            "recoveryenabled no",
+            "delete catalog",
+            "delete systemstatebackup"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where (FileName =~ \"vssadmin.exe\" and ProcessCommandLine has_all (\"delete\", \"shadows\"))\n   or (FileName =~ \"wbadmin.exe\" and ProcessCommandLine has \"delete\")\n   or (FileName =~ \"bcdedit.exe\" and ProcessCommandLine has_any (\"recoveryenabled no\", \"ignoreallfailures\"))\n   or (FileName =~ \"wmic.exe\" and ProcessCommandLine has_all (\"shadowcopy\", \"delete\"))\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where (match(ImageFileName, \"(?i)\\\\vssadmin\\.exe$\") AND match(CommandLine, \"(?i)delete.*shadows\"))\n   OR (match(ImageFileName, \"(?i)\\\\wbadmin\\.exe$\") AND match(CommandLine, \"(?i)delete\"))\n   OR (match(ImageFileName, \"(?i)\\\\bcdedit\\.exe$\") AND match(CommandLine, \"(?i)(recoveryenabled\\s+no|ignoreallfailures)\"))\n   OR (match(ImageFileName, \"(?i)\\\\wmic\\.exe$\") AND match(CommandLine, \"(?i)shadowcopy.*delete\"))\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (\n    (procName ENDSWITH \"vssadmin.exe\" AND cmdLine CONTAIN \"delete\" AND cmdLine CONTAIN \"shadows\")\n    OR (procName ENDSWITH \"wbadmin.exe\" AND cmdLine CONTAIN \"delete\")\n    OR (procName ENDSWITH \"bcdedit.exe\" AND cmdLine CONTAIN \"recoveryenabled\")\n    OR (procName ENDSWITH \"wmic.exe\" AND cmdLine CONTAIN \"shadowcopy\" AND cmdLine CONTAIN \"delete\")\n  )\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Rare sanctioned imaging/backup rotation jobs on dedicated servers"
+      ],
+      "tuning_notes": [
+        "Exclude verified backup scripts only after confirming exact signed parent process."
+      ],
+      "triage_steps": [
+        "Treat as potential active ransomware; immediately inspect file modification velocity and sibling hosts."
+      ],
+      "containment": [
+        "Isolate host immediately, verify offline backup integrity, and trigger incident response playbook."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/initial-access/vpn-password-spray-success.yml",
       "slug": "vpn-password-spray-success",
       "tactic": "initial-access",
@@ -127,6 +629,58 @@
       "references": []
     },
     {
+      "path": "detections/collection/m365-mass-mail-items-accessed.yml",
+      "slug": "m365-mass-mail-items-accessed",
+      "tactic": "collection",
+      "title": "High-Volume MailItemsAccessed Burst from Single IP",
+      "id": "f710959e-6acc-4ff3-96a4-4af0388ae8af",
+      "status": "experimental",
+      "description": "Detects an abnormal surge of Exchange mailbox read/sync events from one external IP, indicative of automated email harvesting after token or credential theft.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "medium",
+      "response_sla": "20m",
+      "tags": [
+        "attack.collection",
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection": {
+          "Operation": "MailItemsAccessed"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Threshold = 250;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Exchange Online\" and ActionType == \"MailItemsAccessed\"\n| summarize EventCount = count(), Folders = make_set(tostring(RawEventData.Folders), 5),\n            UserAgents = make_set(UserAgent, 5)\n    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)\n| where EventCount >= Threshold\n| order by EventCount desc\n",
+        "crowdstrike": "sourcetype=\"o365:*\" OR event_simpleName=Office365Audit\n| search Operation=\"MailItemsAccessed\"\n| bucket _time span=1h\n| stats count as EventCount values(ClientInfoString) as Clients by _time, UserId, ClientIP\n| where EventCount >= 250\n| sort - EventCount\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType = \"O365-Exchange-MailItemsAccessed\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 250 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "Initial Outlook/mobile client synchronization or authorized eDiscovery exports"
+      ],
+      "tuning_notes": [
+        "Raise threshold for heavy mailbox users or exclude approved corporate IP egress ranges."
+      ],
+      "triage_steps": [
+        "Verify whether the source IP/User-Agent matches the user's normal device.",
+        "Check for concurrent inbox rule creation or password changes."
+      ],
+      "containment": [
+        "Revoke user sessions/tokens, reset password, and assess exposed email confidentiality."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/command-and-control/outbound-beaconing-rare-dest.yml",
       "slug": "outbound-beaconing-rare-dest",
       "tactic": "command-and-control",
@@ -179,6 +733,112 @@
       ],
       "containment": [
         "Block confirmed C2 destinations at FortiGate/proxy and isolate the beaconing host for investigation."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/command-and-control/dns-tunneling-high-entropy.yml",
+      "slug": "dns-tunneling-high-entropy",
+      "tactic": "command-and-control",
+      "title": "Potential DNS Tunneling via Abnormally Long Subdomain Queries",
+      "id": "8a2ffca8-6b4f-4d79-958b-5a377a8a1123",
+      "status": "experimental",
+      "description": "Detects unusually long DNS query labels combined with high unique-query volume to a single base domain, indicative of covert DNS tunneling or data exfiltration.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "20m",
+      "tags": [
+        "attack.command-and-control",
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "dns_query"
+      ],
+      "logsource": {
+        "category": "dns",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "query_length_gte": 60
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where RemotePort == 53 and isnotempty(RemoteUrl)\n| extend QLen = strlen(RemoteUrl), BaseDomain = strcat_array(array_slice(split(RemoteUrl, \".\"), -2, -1), \".\")\n| where QLen >= 60\n| summarize UniqueQueries = dcount(RemoteUrl), QueryCount = count(), MaxLen = max(QLen)\n    by DeviceName, BaseDomain, bin(Timestamp, 15m)\n| where UniqueQueries >= 15\n| order by UniqueQueries desc\n",
+        "crowdstrike": "event_simpleName=DnsRequest\n| eval QLen=len(DomainName)\n| where QLen >= 60\n| bucket _time span=15m\n| stats dc(DomainName) as UniqueQueries count as QueryCount max(QLen) as MaxLen by _time, ComputerName\n| where UniqueQueries >= 15\n| sort - UniqueQueries\n",
+        "fortisiem": "phEventCategory = 3\n  AND eventType IN (\"FortiGate-dns-query\", \"Win-DNS-Query\")\n  AND LENGTH(hostName) >= 60\nGROUP BY srcIpAddr\nCONDITION: COUNT(*) >= 15 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "Security DNS reputation lookups, DKIM/SPF checks, or CDN telemetry domains"
+      ],
+      "tuning_notes": [
+        "Exclude verified vendor telemetry domains (e.g., antivirus reputation lookup zones)."
+      ],
+      "triage_steps": [
+        "Inspect base domain age, registrar reputation, and initiating endpoint process."
+      ],
+      "containment": [
+        "Sinkhole/block confirmed tunneling domain at DNS/FortiGate and isolate the endpoint."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/credential-access/azure-keyvault-secret-enumeration.yml",
+      "slug": "azure-keyvault-secret-enumeration",
+      "tactic": "credential-access",
+      "title": "Burst of Azure Key Vault Secret Reads from Unexpected Principal",
+      "id": "877e3fc7-1e7e-43c6-ad95-7a9b37a467cb",
+      "status": "experimental",
+      "description": "Detects high-volume secret list or retrieval requests against Azure Key Vault from an unusual IP or non-service principal.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.credential-access",
+        "attack.discovery"
+      ],
+      "data_sources": [
+        "azure_keyvault"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationName": [
+            "SecretList",
+            "SecretGet"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Threshold = 20;\nAzureDiagnostics\n| where TimeGenerated > ago(Lookback)\n| where ResourceProvider == \"MICROSOFT.KEYVAULT\"\n| where OperationName in (\"SecretList\", \"SecretGet\", \"KeyList\")\n| where ResultType == \"Success\"\n| summarize Ops = count(), DistinctSecrets = dcount(id_s), Operations = make_set(OperationName)\n    by CallerIPAddress, identity_claim_upn_s, Resource, bin(TimeGenerated, 15m)\n| where Ops >= Threshold or DistinctSecrets >= 10\n| order by Ops desc\n",
+        "crowdstrike": "sourcetype=\"azure:keyvault\" OR event_simpleName=AzureKeyVaultEvent\n| search OperationName IN (\"SecretList\", \"SecretGet\", \"KeyList\") ResultType=\"Success\"\n| bucket _time span=15m\n| stats count as Ops dc(SecretName) as DistinctSecrets values(OperationName) as Operations by _time, CallerIPAddress, UserPrincipalName, VaultName\n| where Ops >= 20 OR DistinctSecrets >= 10\n| sort - Ops\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Azure-KeyVault-SecretList\", \"Azure-KeyVault-SecretGet\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 20 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "Application startup fetching configuration secrets or approved backup/rotation jobs"
+      ],
+      "tuning_notes": [
+        "Exclude known managed identities running from approved Azure VNet/subnet IPs."
+      ],
+      "triage_steps": [
+        "Verify whether the caller is an authorized application identity or an interactive user.",
+        "Check source IP ownership and geography."
+      ],
+      "containment": [
+        "Revoke access policy/RBAC role, rotate accessed secrets immediately, and audit downstream resource usage."
       ],
       "references": []
     },
@@ -255,6 +915,173 @@
       "references": []
     },
     {
+      "path": "detections/defense-evasion/fortigate-firewall-policy-disabled.yml",
+      "slug": "fortigate-firewall-policy-disabled",
+      "tactic": "defense-evasion",
+      "title": "FortiGate Firewall Policy Disabled, Deleted, or Broadened",
+      "id": "e7b7f078-1d2e-438f-ad87-b4c890e6c1cc",
+      "status": "experimental",
+      "description": "Detects administrative modifications deleting or disabling FortiGate security policies or creating permissive allow-all rules.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "firewall_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "action": [
+            "Delete",
+            "Edit"
+          ],
+          "cfgpath": "firewall.policy"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and Message has \"firewall.policy\"\n| where Message has_any (\"Delete\", \"status disable\", \"service ALL\", \"dstaddr all\")\n| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\"\n| search subtype=\"system\" cfgpath=\"firewall.policy\"\n| where match(msg, \"(?i)(Delete|disable|dstaddr\\s+\"?all\"?|service\\s+\"?ALL\"?)\")\n| table _time, devname, user, srcip, action, msg\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND reptVendor = \"Fortinet\"\n  AND eventType IN (\"FortiGate-config-firewall-policy-delete\", \"FortiGate-config-firewall-policy-edit\")\nGROUP BY hostName, user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Planned network change requests approved during maintenance windows"
+      ],
+      "tuning_notes": [
+        "Cross-reference policy changes against ITSM change-ticket windows."
+      ],
+      "triage_steps": [
+        "Review exact policy diff (source/dest/service/action) and verify admin authorization."
+      ],
+      "containment": [
+        "Revert unauthorized policy change immediately and audit admin account sessions."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/windows-amsi-scriptblock-bypass.yml",
+      "slug": "windows-amsi-scriptblock-bypass",
+      "tactic": "defense-evasion",
+      "title": "Suspicious PowerShell Script-Scanning Evasion Indicators",
+      "id": "12f8647e-f7df-4a01-bbb1-a82a23099937",
+      "status": "experimental",
+      "description": "Detects PowerShell command lines referencing script-scanning or logging-bypass keywords indicative of attempts to evade endpoint visibility.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.defense-evasion",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "process_creation",
+        "powershell_scriptblock"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "amsiInitFailed",
+            "AmsiUtils",
+            "ScriptBlockLogging",
+            "EtwEventWrite"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where ProcessCommandLine has_any (\"amsiInitFailed\", \"AmsiUtils\", \"EtwEventWrite\", \"ScriptBlockLogging\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName IN (ProcessRollup2, ScriptControlScanTelemetry)\n| where match(CommandLine, \"(?i)(amsiInitFailed|AmsiUtils|EtwEventWrite|ScriptBlockLogging)\")\n| table _time, ComputerName, UserName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-PowerShell-4104\")\n  AND (cmdLine CONTAIN \"amsiInitFailed\" OR cmdLine CONTAIN \"AmsiUtils\" OR cmdLine CONTAIN \"EtwEventWrite\")\nGROUP BY hostName, user, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized security research or purple-team validation exercises"
+      ],
+      "tuning_notes": [
+        "Exclude designated security testing lab hosts only."
+      ],
+      "triage_steps": [
+        "Review full PowerShell script block context and check subsequent processes and network traffic."
+      ],
+      "containment": [
+        "Isolate host if unauthorized and collect memory/script artifacts for deeper analysis."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/discovery/windows-bloodhound-collector-indicators.yml",
+      "slug": "windows-bloodhound-collector-indicators",
+      "tactic": "discovery",
+      "title": "Anomalous Active Directory Graph Enumeration Tooling",
+      "id": "ee5f7bc2-4deb-4b11-9663-f5b6efe5faf2",
+      "status": "test",
+      "description": "Detects execution of known directory-graph collection arguments or zip outputs characteristic of automated AD privilege-path mapping.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.discovery"
+      ],
+      "data_sources": [
+        "process_creation",
+        "file_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "CollectionMethod",
+            "SharpHound",
+            "Invoke-BloodHound",
+            "BloodHound"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where ProcessCommandLine has_any (\"SharpHound\", \"Invoke-BloodHound\", \"CollectionMethod\", \"All,GPOLocalGroup\")\n   or FileName has_any (\"sharphound\", \"bloodhound\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(CommandLine, \"(?i)(SharpHound|Invoke-BloodHound|CollectionMethod|All,GPOLocalGroup)\")\n   OR match(ImageFileName, \"(?i)(sharphound|bloodhound)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (cmdLine CONTAIN \"SharpHound\" OR cmdLine CONTAIN \"Invoke-BloodHound\" OR cmdLine CONTAIN \"CollectionMethod\")\nGROUP BY hostName, user, procName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized red-team assessments or AD security posture audits"
+      ],
+      "tuning_notes": [
+        "Exclude active assessment hosts only during approved testing windows."
+      ],
+      "triage_steps": [
+        "Confirm authorization immediately; inspect generated archive files and outbound transfers."
+      ],
+      "containment": [
+        "Isolate host if unauthorized and hunt for credential-access or lateral-movement follow-on."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/execution/suspicious-lolbin-network-exec.yml",
       "slug": "suspicious-lolbin-network-exec",
       "tactic": "execution",
@@ -321,6 +1148,141 @@
       ],
       "containment": [
         "Block malicious destination domains/IPs at firewall and web proxy, then isolate confirmed affected hosts."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/execution/hta-scriptlet-execution.yml",
+      "slug": "hta-scriptlet-execution",
+      "tactic": "execution",
+      "title": "MSHTA or Regsvr32 Executing Scriptlet or Temp Payload",
+      "id": "534efd30-7e80-4a04-a694-ed90238a1a87",
+      "status": "experimental",
+      "description": "Detects `mshta.exe` or `regsvr32.exe` invoking remote URLs, inline script engines, or files located in temporary staging folders.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.execution",
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_bin": {
+          "Image|endswith": [
+            "\\mshta.exe",
+            "\\regsvr32.exe"
+          ]
+        },
+        "selection_arg": {
+          "CommandLine|contains": [
+            "javascript:",
+            "vbscript:",
+            "scrobj.dll",
+            "\\Temp\\",
+            "\\AppData\\",
+            "http"
+          ]
+        },
+        "condition": "selection_bin and selection_arg"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName in~ (\"mshta.exe\", \"regsvr32.exe\")\n| where ProcessCommandLine has_any (\"javascript:\", \"vbscript:\", \"scrobj.dll\", \"\\Temp\\\", \"\\AppData\\\", \"http://\", \"https://\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(ImageFileName, \"(?i)\\\\(mshta|regsvr32)\\.exe$\")\n| where match(CommandLine, \"(?i)(javascript:|vbscript:|scrobj\\.dll|\\\\Temp\\\\|\\\\AppData\\\\|https?://)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"mshta.exe\",\"regsvr32.exe\")\n  AND (cmdLine CONTAIN \"javascript:\" OR cmdLine CONTAIN \"vbscript:\" OR cmdLine CONTAIN \"scrobj.dll\" OR cmdLine CONTAIN \"\\Temp\\\" OR cmdLine CONTAIN \"http\")\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Rare legacy enterprise web apps relying on local HTA wrappers"
+      ],
+      "tuning_notes": [
+        "Exclude documented legacy internal HTA paths strictly by signed directory."
+      ],
+      "triage_steps": [
+        "Examine full command line, parent process, and any follow-on network or dropped file events."
+      ],
+      "containment": [
+        "Isolate host if unauthorized and block any referenced remote URL."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/execution/powershell-download-cradle.yml",
+      "slug": "powershell-download-cradle",
+      "tactic": "execution",
+      "title": "PowerShell Remote Download and Execution Pattern",
+      "id": "57059648-03f7-4f49-b0d1-339e2ec17604",
+      "status": "test",
+      "description": "Detects PowerShell command lines combining remote web retrieval methods with direct in-memory invocation keywords.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.execution"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_ps": {
+          "Image|endswith": [
+            "\\powershell.exe",
+            "\\pwsh.exe"
+          ]
+        },
+        "selection_dl": {
+          "CommandLine|contains": [
+            "DownloadString",
+            "DownloadData",
+            "Net.WebClient",
+            "Invoke-RestMethod",
+            "Invoke-WebRequest",
+            "Start-BitsTransfer"
+          ]
+        },
+        "selection_exec": {
+          "CommandLine|contains": [
+            "IEX",
+            "Invoke-Expression",
+            "FromBase64String"
+          ]
+        },
+        "condition": "selection_ps and selection_dl and selection_exec"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Dl = dynamic([\"DownloadString\", \"DownloadData\", \"Net.WebClient\", \"Invoke-RestMethod\", \"Invoke-WebRequest\", \"Start-BitsTransfer\", \"irm \"]);\nlet Exec = dynamic([\"iex\", \"Invoke-Expression\", \"FromBase64String\"]);\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n| where ProcessCommandLine has_any (Dl) and ProcessCommandLine has_any (Exec)\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine, SHA256\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(ImageFileName, \"(?i)\\\\(powershell|pwsh)\\.exe$\")\n| where match(CommandLine, \"(?i)(DownloadString|DownloadData|Net\\.WebClient|Invoke-RestMethod|Invoke-WebRequest|Start-BitsTransfer|\\birm\\b)\")\n| where match(CommandLine, \"(?i)(\\biex\\b|Invoke-Expression|FromBase64String)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"powershell.exe\",\"pwsh.exe\")\n  AND (cmdLine CONTAIN \"DownloadString\" OR cmdLine CONTAIN \"WebClient\" OR cmdLine CONTAIN \"Invoke-WebRequest\" OR cmdLine CONTAIN \"Invoke-RestMethod\")\n  AND (cmdLine CONTAIN \"IEX\" OR cmdLine CONTAIN \"Invoke-Expression\" OR cmdLine CONTAIN \"FromBase64String\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Developer bootstrap scripts or package manager installers run interactively"
+      ],
+      "tuning_notes": [
+        "Exclude approved internal package repo URLs strictly by exact hostname."
+      ],
+      "triage_steps": [
+        "Extract and inspect target URLs/domains and check script-block logging for decoded content.",
+        "Verify parent process and user context."
+      ],
+      "containment": [
+        "Isolate host if untrusted payload executed and block external URL at proxy/firewall."
       ],
       "references": []
     },
@@ -486,6 +1448,61 @@
       "references": []
     },
     {
+      "path": "detections/execution/wmic-remote-process-create.yml",
+      "slug": "wmic-remote-process-create",
+      "tactic": "execution",
+      "title": "WMIC Process Creation or Remote Execution Pattern",
+      "id": "5ca5de9a-c1ff-416c-af1a-47feba83fa4d",
+      "status": "test",
+      "description": "Detects usage of wmic.exe to spawn processes locally or remotely via `/node:` or `process call create`, frequently seen in lateral movement and script execution.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.execution",
+        "attack.lateral-movement"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "Image|endswith": "\\wmic.exe",
+          "CommandLine|contains": [
+            "process",
+            "create"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName =~ \"wmic.exe\"\n| where (ProcessCommandLine has \"process\" and ProcessCommandLine has \"create\")\n   or ProcessCommandLine has_any (\"/format:\", \"http://\", \"https://\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2 ImageFileName=\"*\\wmic.exe\"\n| where (match(CommandLine, \"(?i)process\") AND match(CommandLine, \"(?i)create\"))\n   OR match(CommandLine, \"(?i)(/format:|https?://)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName ENDSWITH \"wmic.exe\"\n  AND ((cmdLine CONTAIN \"process\" AND cmdLine CONTAIN \"create\") OR cmdLine CONTAIN \"/format:\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Legacy IT management scripts performing remote inventory or patching"
+      ],
+      "tuning_notes": [
+        "Allow-list authorized admin jump hosts and known signed orchestration scripts."
+      ],
+      "triage_steps": [
+        "Identify target host (`/node:`), spawned executable, and originating user session."
+      ],
+      "containment": [
+        "Block unauthorized remote execution and review both source and target endpoints."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/exfiltration/bulk-archive-cloud-staging.yml",
       "slug": "bulk-archive-cloud-staging",
       "tactic": "exfiltration",
@@ -559,6 +1576,61 @@
       "references": []
     },
     {
+      "path": "detections/exfiltration/sharepoint-mass-file-download.yml",
+      "slug": "sharepoint-mass-file-download",
+      "tactic": "exfiltration",
+      "title": "Bulk SharePoint or OneDrive File Download Spike",
+      "id": "4c99526f-cbc0-457d-95cb-a8ec67ba8aa9",
+      "status": "experimental",
+      "description": "Detects unusually high volume of file downloads or sync operations from SharePoint Online / OneDrive by a single user within one hour.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "medium",
+      "response_sla": "20m",
+      "tags": [
+        "attack.exfiltration",
+        "attack.collection"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection": {
+          "Operation": [
+            "FileDownloaded",
+            "FileSyncDownloadedFull"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Threshold = 150;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application in (\"Microsoft SharePoint Online\", \"Microsoft OneDrive for Business\")\n| where ActionType in (\"FileDownloaded\", \"FileSyncDownloadedFull\")\n| summarize Downloads = count(), UniqueSites = dcount(tostring(RawEventData.SiteUrl)),\n            SampleFiles = make_set(tostring(RawEventData.SourceFileName), 10)\n    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)\n| where Downloads >= Threshold\n| order by Downloads desc\n",
+        "crowdstrike": "sourcetype=\"o365:*\" OR event_simpleName=Office365Audit\n| search Operation IN (\"FileDownloaded\", \"FileSyncDownloadedFull\")\n| bucket _time span=1h\n| stats count as Downloads dc(SiteUrl) as UniqueSites values(SourceFileName) as SampleFiles by _time, UserId, ClientIP\n| where Downloads >= 150\n| sort - Downloads\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"O365-SharePoint-FileDownloaded\", \"O365-SharePoint-FileSyncDownloadedFull\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 150 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "New laptop OneDrive full sync or legitimate project migration"
+      ],
+      "tuning_notes": [
+        "Baseline normal hourly download counts per department and prioritize unmanaged devices or foreign IPs."
+      ],
+      "triage_steps": [
+        "Confirm whether the device is corporate-managed and check downloaded file sensitivity.",
+        "Check for recent resignation/HR flags or suspicious sign-ins."
+      ],
+      "containment": [
+        "Revoke sessions if compromised; restrict unmanaged device downloads via Conditional Access."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/exfiltration/large-outbound-upload-unusual-port.yml",
       "slug": "large-outbound-upload-unusual-port",
       "tactic": "exfiltration",
@@ -610,6 +1682,377 @@
       ],
       "containment": [
         "Block unauthorized egress destination at FortiGate, preserve flow logs, and isolate the source host if exfiltration is confirmed."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/impact/azure-storage-public-access-enabled.yml",
+      "slug": "azure-storage-public-access-enabled",
+      "tactic": "impact",
+      "title": "Azure Storage Account Modified for Public Blob Access",
+      "id": "acb8dc08-664b-4226-a600-a03d2de9c889",
+      "status": "experimental",
+      "description": "Detects changes enabling anonymous/public blob access on an Azure Storage account, increasing exposure risk for stored backups or sensitive data.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "20m",
+      "tags": [
+        "attack.impact",
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "azure_activity"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationNameValue": "Microsoft.Storage/storageAccounts/write",
+          "Properties|contains": "allowBlobPublicAccess"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nAzureActivity\n| where TimeGenerated > ago(Lookback)\n| where OperationNameValue =~ \"Microsoft.Storage/storageAccounts/write\"\n| where ActivityStatusValue == \"Success\"\n| extend Body = tostring(parse_json(Properties).requestbody)\n| where Body has '\"allowBlobPublicAccess\":true'\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:activity\" OR event_simpleName=AzureActivityEvent\n| search OperationNameValue=\"Microsoft.Storage/storageAccounts/write\" ActivityStatusValue=\"Success\"\n| where match(Properties, \"(?i)allowBlobPublicAccess\\W+true\")\n| table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType = \"Azure-StorageAccount-Write\"\n  AND rawEventMsg CONTAIN \"allowBlobPublicAccess\" AND rawEventMsg CONTAIN \"true\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Intentionally public static-website hosting accounts approved by security"
+      ],
+      "tuning_notes": [
+        "Exclude explicitly approved public static asset storage accounts."
+      ],
+      "triage_steps": [
+        "Inspect container contents for confidential files or backups.",
+        "Check access logs for external downloads while public."
+      ],
+      "containment": [
+        "Disable public blob access immediately and rotate storage account access keys if exposure occurred."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/impact/fortigate-outbound-ddos-syn-spike.yml",
+      "slug": "fortigate-outbound-ddos-syn-spike",
+      "tactic": "impact",
+      "title": "Sudden Outbound Connection Spike Indicating Potential Botnet Flood",
+      "id": "7ad07379-f11e-481d-8f10-527bca80ab18",
+      "status": "experimental",
+      "description": "Detects an internal host generating an extreme burst of outbound sessions to one external IP in a short interval, consistent with flooding or denial-of-service abuse.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.impact"
+      ],
+      "data_sources": [
+        "firewall_traffic"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "session_count_gte": 500
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and not (ipv4_is_private(DestinationIP))\n| summarize Sessions = count(), SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2)\n    by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 5m)\n| where Sessions >= 500\n| order by Sessions desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\"\n| where NOT cidrmatch(\"10.0.0.0/8\", destIpAddr) AND NOT cidrmatch(\"192.168.0.0/16\", destIpAddr) AND NOT cidrmatch(\"172.16.0.0/12\", destIpAddr)\n| bucket _time span=5m\n| stats count as Sessions sum(sentBytes) as SentBytes by _time, srcIpAddr, destIpAddr, destPort\n| where Sessions >= 500\n| sort - Sessions\n",
+        "fortisiem": "phEventCategory = 3\n  AND reptVendor = \"Fortinet\"\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr, destIpAddr, destPort\nCONDITION: COUNT(*) >= 500 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized load testing or high-concurrency CDN/API gateway servers"
+      ],
+      "tuning_notes": [
+        "Exclude known NAT egress appliances and authorized load-testing hosts."
+      ],
+      "triage_steps": [
+        "Verify source host role and correlate active process via EDR."
+      ],
+      "containment": [
+        "Rate-limit or block outbound flood at FortiGate and isolate the source host for malware triage."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/initial-access/entra-aitm-impossible-travel.yml",
+      "slug": "entra-aitm-impossible-travel",
+      "tactic": "initial-access",
+      "title": "Entra ID Rapid Impossible Travel Sign-In Anomaly",
+      "id": "5f0d499b-b47c-49f0-86bf-6962404c11c8",
+      "status": "experimental",
+      "description": "Detects successful sign-ins for the same user from two distinct countries within a short interval, a frequent indicator of session token theft or AiTM phishing replay.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "identity",
+      "noise_profile": "medium",
+      "response_sla": "15m",
+      "tags": [
+        "attack.initial-access",
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "entra_signin"
+      ],
+      "logsource": {
+        "category": "authentication",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "ResultType": "0"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Window = 60m;\nSigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType == \"0\"\n| extend Country = tostring(LocationDetails.countryOrRegion)\n| where isnotempty(Country)\n| summarize Countries = make_set(Country, 10), IPs = make_set(IPAddress, 10),\n            CountryCount = dcount(Country), SignIns = count(),\n            Apps = make_set(AppDisplayName, 10)\n    by UserPrincipalName, bin(TimeGenerated, Window)\n| where CountryCount >= 2\n| order by CountryCount desc, SignIns desc\n",
+        "crowdstrike": "sourcetype=\"azure:signin\" OR event_simpleName=EntraSignIn\n| where ResultType=\"0\" AND isnotnull(Country)\n| bucket _time span=60m\n| stats dc(Country) as CountryCount values(Country) as Countries values(IPAddress) as IPs values(AppDisplayName) as Apps count as SignIns by _time, UserPrincipalName\n| where CountryCount >= 2\n| sort - CountryCount\n",
+        "fortisiem": "phEventCategory = 2\n  AND eventType IN (\"Azure-AD-SignIn-Success\", \"O365-UserLoggedIn\")\n  AND srcGeoCountry IS NOT NULL\nGROUP BY user\nCONDITION: DISTINCT(srcGeoCountry) >= 2 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "Corporate VPN exit node changes, mobile carrier roaming, or cloud proxy egress switching"
+      ],
+      "tuning_notes": [
+        "Exclude known corporate VPN/SASE egress IP pools and compare ASN/User-Agent pairs."
+      ],
+      "triage_steps": [
+        "Compare device compliance, OS, browser User-Agent, and ASN between both sign-ins.",
+        "Verify with the user whether travel or VPN switching occurred."
+      ],
+      "containment": [
+        "Revoke all refresh tokens, reset password, and review mailbox/OAuth activity after the suspicious login."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/initial-access/fortigate-vpn-geo-anomaly.yml",
+      "slug": "fortigate-vpn-geo-anomaly",
+      "tactic": "initial-access",
+      "title": "FortiGate SSL-VPN Login Success from Unexpected Country",
+      "id": "3faa3527-9b90-41d5-b479-2c025395c621",
+      "status": "experimental",
+      "description": "Detects successful FortiGate SSL-VPN authentication originating from countries outside approved operational regions.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.initial-access"
+      ],
+      "data_sources": [
+        "vpn_auth",
+        "firewall_traffic"
+      ],
+      "logsource": {
+        "category": "authentication",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "action": "tunnel-up"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedCountries = dynamic([\"EG\", \"SA\", \"AE\", \"US\", \"GB\", \"DE\"]); // Customize for your org\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and Activity has_any (\"ssl-login-ok\", \"tunnel-up\")\n| extend Country = tostring(AdditionalExtensions)\n| where isnotempty(SourceIP) and not (ipv4_is_private(SourceIP))\n| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\"\n| search action IN (\"ssl-login-ok\", \"tunnel-up\")\n| where NOT srcCountry IN (\"EG\", \"SA\", \"AE\", \"US\", \"GB\", \"DE\")\n| table _time, devname, user, srcip, srcCountry, action\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 2\n  AND reptVendor = \"Fortinet\"\n  AND eventType IN (\"FortiGate-vpn-ssl-login-ok\", \"FortiGate-vpn-ssl-tunnel-up\")\n  AND srcGeoCountry NOT IN (\"Egypt\", \"Saudi Arabia\", \"United Arab Emirates\", \"United States\", \"United Kingdom\", \"Germany\")\nGROUP BY user, srcIpAddr, srcGeoCountry\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Employees traveling internationally without notifying IT/SOC"
+      ],
+      "tuning_notes": [
+        "Maintain an approved travel/remote-worker country allow-list updated via HR/IT."
+      ],
+      "triage_steps": [
+        "Check IP ASN/VPN/proxy reputation and confirm travel with the user out-of-band."
+      ],
+      "containment": [
+        "Terminate active VPN session, reset credentials, and review internal resources accessed during the session."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/initial-access/fortigate-bruteforce-admin-portal.yml",
+      "slug": "fortigate-bruteforce-admin-portal",
+      "tactic": "initial-access",
+      "title": "High-Rate Failed Logins Against FortiGate Admin Interface",
+      "id": "8c4bcb1b-61b1-4c8b-a7fa-9a828fdad314",
+      "status": "test",
+      "description": "Detects repeated failed administrative login attempts against FortiGate management interfaces from a single source IP.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.initial-access",
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "firewall_audit"
+      ],
+      "logsource": {
+        "category": "authentication",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "action": "login",
+          "status": "failed"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and Activity has \"login\" and Message has \"failed\"\n| summarize Attempts = count(), Users = make_set(DestinationUserName, 10)\n    by SourceIP, DeviceName, bin(TimeGenerated, 10m)\n| where Attempts >= 10\n| order by Attempts desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\"\n| search subtype=\"system\" action=\"login\" status=\"failed\"\n| bucket _time span=10m\n| stats count as Attempts values(user) as Users by _time, devname, srcip\n| where Attempts >= 10\n| sort - Attempts\n",
+        "fortisiem": "phEventCategory = 2\n  AND reptVendor = \"Fortinet\"\n  AND eventType = \"FortiGate-admin-login-fail\"\nGROUP BY hostName, srcIpAddr\nCONDITION: COUNT(*) >= 10 WITHIN 10 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized admin automation script using outdated credentials"
+      ],
+      "tuning_notes": [
+        "Verify management interfaces are restricted to internal admin subnets only."
+      ],
+      "triage_steps": [
+        "Check whether any successful login occurred from the same IP after the burst."
+      ],
+      "containment": [
+        "Block attacking IP and remove public exposure of firewall management ports immediately."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/initial-access/entra-legacy-auth-mfa-bypass.yml",
+      "slug": "entra-legacy-auth-mfa-bypass",
+      "tactic": "initial-access",
+      "title": "Successful Entra ID Sign-In via Legacy Authentication Protocol",
+      "id": "81a13a9b-70ff-49de-a361-e7b860e9cd43",
+      "status": "test",
+      "description": "Identifies successful sign-ins using legacy mail or client protocols that typically bypass modern MFA enforcement.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "identity",
+      "noise_profile": "low",
+      "response_sla": "20m",
+      "tags": [
+        "attack.initial-access",
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "entra_signin"
+      ],
+      "logsource": {
+        "category": "authentication",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "ResultType": "0",
+          "ClientAppUsed": [
+            "IMAP4",
+            "POP3",
+            "SMTP",
+            "Exchange ActiveSync",
+            "Authenticated SMTP"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet LegacyClients = dynamic([\"IMAP4\", \"POP3\", \"SMTP\", \"Authenticated SMTP\", \"Other clients\", \"Exchange ActiveSync\"]);\nSigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType == \"0\"\n| where ClientAppUsed in (LegacyClients)\n| extend Country = tostring(LocationDetails.countryOrRegion)\n| project TimeGenerated, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent, AuthenticationRequirement\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:signin\" OR event_simpleName=EntraSignIn\n| where ResultType=\"0\"\n| search ClientAppUsed IN (\"IMAP4\", \"POP3\", \"SMTP\", \"Authenticated SMTP\", \"Other clients\", \"Exchange ActiveSync\")\n| table _time, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 2\n  AND eventType = \"Azure-AD-SignIn-Success\"\n  AND clientApp IN (\"IMAP4\", \"POP3\", \"SMTP\", \"Authenticated SMTP\", \"Exchange ActiveSync\")\nGROUP BY user, srcIpAddr, clientApp\nCONDITION: COUNT(*) >= 1 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "Legacy multifunction printers or approved SMTP relay service accounts"
+      ],
+      "tuning_notes": [
+        "Restrict allow-lists strictly to documented service accounts and internal static egress IPs."
+      ],
+      "triage_steps": [
+        "Check whether Conditional Access should have blocked this client type.",
+        "Review IP reputation and subsequent mailbox activity."
+      ],
+      "containment": [
+        "Block legacy auth via Conditional Access, reset compromised credentials, and revoke sessions."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/lateral-movement/smb-rdp-internal-fanout.yml",
+      "slug": "smb-rdp-internal-fanout",
+      "tactic": "lateral-movement",
+      "title": "Internal SMB or RDP Connection Fan-Out",
+      "id": "a792fc3e-8bc8-414f-9681-7e980e040772",
+      "status": "test",
+      "description": "Detects a single endpoint opening SMB (445) or RDP (3389) connections to unusually many internal hosts within 15 minutes.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "15m",
+      "tags": [
+        "attack.lateral-movement"
+      ],
+      "data_sources": [
+        "firewall_traffic",
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "DestinationPort": [
+            445,
+            3389
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedJumpHosts = dynamic([]); // Add admin jump boxes / patch servers\nDeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where DeviceName !in~ (ApprovedJumpHosts)\n| where RemotePort in (445, 3389) and RemoteIPType == \"Private\"\n| summarize TargetHosts = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),\n            Ports = make_set(RemotePort), Procs = make_set(InitiatingProcessFileName, 5)\n    by DeviceName, AccountName, bin(Timestamp, 15m)\n| where TargetHosts >= 8\n| order by TargetHosts desc\n",
+        "crowdstrike": "event_simpleName=NetworkConnectIP4\n| where RemotePort IN (445, 3389)\n| where cidrmatch(\"10.0.0.0/8\", RemoteAddressIP4) OR cidrmatch(\"192.168.0.0/16\", RemoteAddressIP4) OR cidrmatch(\"172.16.0.0/12\", RemoteAddressIP4)\n| bucket _time span=15m\n| stats dc(RemoteAddressIP4) as TargetHosts values(RemotePort) as Ports values(RemoteAddressIP4) as Targets by _time, ComputerName\n| where TargetHosts >= 8\n| sort - TargetHosts\n",
+        "fortisiem": "phEventCategory = 3\n  AND destPort IN (445, 3389)\n  AND destIpAddr IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(destIpAddr) >= 8 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "Backup servers, file-share scanners, or IT helpdesk jump hosts"
+      ],
+      "tuning_notes": [
+        "Allow-list verified jump hosts and dedicated infrastructure monitoring servers."
+      ],
+      "triage_steps": [
+        "Check authentication events and remote execution artifacts on targeted machines."
+      ],
+      "containment": [
+        "Isolate source host if unauthorized and restrict lateral SMB/RDP paths via segmentation."
       ],
       "references": []
     },
@@ -683,6 +2126,230 @@
       "references": []
     },
     {
+      "path": "detections/lateral-movement/winrm-powershell-remoting-fanout.yml",
+      "slug": "winrm-powershell-remoting-fanout",
+      "tactic": "lateral-movement",
+      "title": "WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts",
+      "id": "d87881e7-a049-473c-9070-350759e67e32",
+      "status": "experimental",
+      "description": "Detects a single endpoint initiating WinRM (`5985`/`5986`) connections to an unusually high number of internal hosts within 15 minutes.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "medium",
+      "response_sla": "15m",
+      "tags": [
+        "attack.lateral-movement"
+      ],
+      "data_sources": [
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "DestinationPort": [
+            5985,
+            5986
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedMgmtHosts = dynamic([]); // Add Ansible/SCCM/Jump hosts\nDeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where DeviceName !in~ (ApprovedMgmtHosts)\n| where RemotePort in (5985, 5986) and RemoteIPType == \"Private\"\n| summarize TargetCount = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),\n            Procs = make_set(InitiatingProcessFileName, 5)\n    by DeviceName, AccountName, bin(Timestamp, 15m)\n| where TargetCount >= 5\n| order by TargetCount desc\n",
+        "crowdstrike": "event_simpleName=NetworkConnectIP4\n| where RemotePort IN (5985, 5986)\n| where cidrmatch(\"10.0.0.0/8\", RemoteAddressIP4) OR cidrmatch(\"192.168.0.0/16\", RemoteAddressIP4) OR cidrmatch(\"172.16.0.0/12\", RemoteAddressIP4)\n| bucket _time span=15m\n| stats dc(RemoteAddressIP4) as TargetCount values(RemoteAddressIP4) as Targets values(ContextBaseFileName) as Procs by _time, ComputerName\n| where TargetCount >= 5\n| sort - TargetCount\n",
+        "fortisiem": "phEventCategory = 3\n  AND destPort IN (5985, 5986)\n  AND destIpAddr IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(destIpAddr) >= 5 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "Configuration management servers, Ansible controllers, or authorized admin patch scripts"
+      ],
+      "tuning_notes": [
+        "Exclude verified management host IPs and service accounts strictly."
+      ],
+      "triage_steps": [
+        "Verify source host role and check authenticating user account across target hosts."
+      ],
+      "containment": [
+        "Isolate source host if unauthorized and inspect executed commands on reached targets."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/m365-external-mail-forwarding-config.yml",
+      "slug": "m365-external-mail-forwarding-config",
+      "tactic": "persistence",
+      "title": "Exchange Transport Rule or External Auto-Forwarding Enabled",
+      "id": "5904e79a-d879-40ac-b940-37060218562f",
+      "status": "experimental",
+      "description": "Detects tenant-level Exchange transport rules or mailbox SMTP forwarding settings redirecting mail to external addresses.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.persistence",
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection": {
+          "Operation": [
+            "New-TransportRule",
+            "Set-TransportRule",
+            "Set-Mailbox"
+          ],
+          "Parameters|contains": [
+            "RedirectMessageTo",
+            "ForwardingSmtpAddress",
+            "BlindCopyTo"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet InternalDomain = \"example.com\"; // Replace with your corporate domain\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Exchange Online\"\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Set-Mailbox\")\n| extend Params = tostring(RawEventData.Parameters)\n| where Params has_any (\"RedirectMessageTo\", \"ForwardingSmtpAddress\", \"BlindCopyTo\")\n| where Params !contains InternalDomain\n| project Timestamp, AccountId, IPAddress, CountryCode, ActionType, Params\n| order by Timestamp desc\n",
+        "crowdstrike": "sourcetype=\"o365:*\" OR event_simpleName=Office365Audit\n| search Operation IN (\"New-TransportRule\", \"Set-TransportRule\", \"Set-Mailbox\")\n| where match(Parameters, \"(?i)(RedirectMessageTo|ForwardingSmtpAddress|BlindCopyTo)\")\n| table _time, UserId, ClientIP, Operation, Parameters\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"O365-Exchange-New-TransportRule\", \"O365-Exchange-Set-TransportRule\", \"O365-Exchange-Set-Mailbox\")\n  AND (rawEventMsg CONTAIN \"RedirectMessageTo\" OR rawEventMsg CONTAIN \"ForwardingSmtpAddress\" OR rawEventMsg CONTAIN \"BlindCopyTo\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Approved mail routing to verified external ticketing or archiving platforms"
+      ],
+      "tuning_notes": [
+        "Exclude documented partner/vendor archiving domains strictly."
+      ],
+      "triage_steps": [
+        "Inspect target external address and scope of affected mailboxes.",
+        "Check preceding sign-in logs for account takeover."
+      ],
+      "containment": [
+        "Remove unauthorized transport/forwarding rule and check mail logs for data already forwarded externally."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/entra-app-secret-added.yml",
+      "slug": "entra-app-secret-added",
+      "tactic": "persistence",
+      "title": "New Credential or Secret Added to Entra ID Application",
+      "id": "9bdaf90a-2661-42b5-a1e7-ce94b035ac18",
+      "status": "test",
+      "description": "Detects addition of a new client secret or certificate to an existing Entra ID app registration or service principal, enabling long-term silent access.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.persistence",
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "entra_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationName": [
+            "Add service principal credentials",
+            "Update application - Certificates and secrets management"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName has_any (\"Add service principal credentials\", \"Certificates and secrets management\")\n| where Result == \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress),\n         TargetApp = tostring(TargetResources[0].displayName)\n| project TimeGenerated, Actor, ActorIP, OperationName, TargetApp, ModifiedProps = tostring(TargetResources[0].modifiedProperties)\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:audit\" OR event_simpleName=EntraAuditEvent\n| where match(OperationName, \"(?i)(Add service principal credentials|Certificates and secrets management)\")\n| where Result=\"success\"\n| table _time, InitiatedByUser, SourceIP, OperationName, TargetAppName\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-AddServicePrincipalCredentials\", \"Azure-AD-UpdateAppCertificates\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr, targetAppName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Scheduled CI/CD secret rotation or approved DevOps onboarding"
+      ],
+      "tuning_notes": [
+        "Exclude dedicated secret-rotation automation principals tied to change tickets."
+      ],
+      "triage_steps": [
+        "Confirm whether the change corresponds to an approved ticket.",
+        "Check what directory or Azure RBAC roles the target service principal holds."
+      ],
+      "containment": [
+        "Remove unauthorized credentials immediately and inspect service principal sign-in logs for abuse."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/entra-oauth-app-consent-grant.yml",
+      "slug": "entra-oauth-app-consent-grant",
+      "tactic": "persistence",
+      "title": "Risky OAuth Application Consent Grant in Entra ID",
+      "id": "ed65886b-9486-4d7f-9268-487b53747625",
+      "status": "test",
+      "description": "Detects user or admin consent granted to an external OAuth application with broad delegated or application permissions, a common persistence path in cloud compromises.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.persistence",
+        "attack.initial-access"
+      ],
+      "data_sources": [
+        "entra_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationName": [
+            "Consent to application",
+            "Add OAuth2PermissionGrant"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedApps = dynamic([]); // Add sanctioned enterprise app IDs\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName in (\"Consent to application\", \"Add OAuth2PermissionGrant\")\n| where Result == \"success\"\n| extend AppName = tostring(TargetResources[0].displayName),\n         AppId = tostring(TargetResources[0].id),\n         Actor = tostring(InitiatedBy.user.userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress)\n| where AppId !in (ApprovedApps)\n| project TimeGenerated, Actor, ActorIP, OperationName, AppName, AppId, Category\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:audit\" OR event_simpleName=EntraAuditEvent\n| search OperationName IN (\"Consent to application\", \"Add OAuth2PermissionGrant\") Result=\"success\"\n| table _time, InitiatedByUser, SourceIP, OperationName, TargetAppName, TargetAppId\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-ConsentToApplication\", \"Azure-AD-AddOAuth2PermissionGrant\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr, targetAppName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized SaaS integrations approved through IT procurement"
+      ],
+      "tuning_notes": [
+        "Allow-list verified publisher app IDs reviewed by security engineering."
+      ],
+      "triage_steps": [
+        "Review requested OAuth scopes (especially Mail/Files/Directory access).",
+        "Verify publisher verification status and user sign-in history before consent."
+      ],
+      "containment": [
+        "Revoke the OAuth grant/enterprise app, revoke user sessions, and audit any accessed mailbox or file data."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/persistence/suspicious-inbox-forwarding-rule.yml",
       "slug": "suspicious-inbox-forwarding-rule",
       "tactic": "persistence",
@@ -748,6 +2415,442 @@
       ],
       "containment": [
         "Disable the malicious inbox rule, revoke user sessions and refresh tokens, reset password, and notify affected contacts."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/linux-ssh-authorized-keys-modified.yml",
+      "slug": "linux-ssh-authorized-keys-modified",
+      "tactic": "persistence",
+      "title": "Unexpected Modification of Linux SSH authorized_keys",
+      "id": "895bd336-24a5-4ff9-b8e5-ecd9e8138128",
+      "status": "experimental",
+      "description": "Detects writes or appends to SSH `authorized_keys` files outside approved configuration management workflows.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "20m",
+      "tags": [
+        "attack.persistence",
+        "attack.lateral-movement"
+      ],
+      "data_sources": [
+        "file_creation",
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "file_event",
+        "product": "linux"
+      },
+      "detection": {
+        "selection": {
+          "TargetFilename|endswith": "/.ssh/authorized_keys"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceFileEvents\n| where Timestamp > ago(Lookback)\n| where FolderPath endswith \"/.ssh\" and FileName == \"authorized_keys\"\n| project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FolderPath, FileName, ActionType\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=FileWritten\n| where match(TargetFileName, \"/\\.ssh/authorized_keys$\")\n| table _time, ComputerName, UserName, ContextBaseFileName, TargetFileName\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Linux-Auditd-PATH\", \"Linux-FIM-Modified\")\n  AND fileName ENDSWITH \"/.ssh/authorized_keys\"\nGROUP BY hostName, user, fileName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Automated user provisioning or DevOps key rotation via Ansible/Terraform"
+      ],
+      "tuning_notes": [
+        "Exclude dedicated provisioning automation accounts running from known orchestration hosts."
+      ],
+      "triage_steps": [
+        "Compare newly added SSH public key fingerprint/comment against authorized inventory."
+      ],
+      "containment": [
+        "Remove unauthorized public key and audit SSH login history for its usage."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/wmi-event-subscription-created.yml",
+      "slug": "wmi-event-subscription-created",
+      "tactic": "persistence",
+      "title": "WMI Event Subscription Persistence Created",
+      "id": "7d362642-1743-416f-89e5-f3d07a21dc32",
+      "status": "experimental",
+      "description": "Detects creation of permanent WMI event consumers or bindings, a stealthy persistence technique executing commands or scripts on system triggers.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.persistence",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "wmi_event"
+      ],
+      "logsource": {
+        "category": "wmi_event",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "EventType": [
+            "WmiEventConsumer",
+            "WmiEventBinding"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceEvents\n| where Timestamp > ago(Lookback)\n| where ActionType in (\"WmiBindEventFilterToConsumer\", \"WmiCreateEventConsumer\", \"WmiCreateEventFilter\")\n| project Timestamp, DeviceName, AccountName, ActionType, InitiatingProcessFileName, AdditionalFields\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName IN (WmiCreatePipe, WmiConsumerRegistered, ProcessRollup2)\n| where event_simpleName=\"WmiConsumerRegistered\" OR match(CommandLine, \"(?i)(__EventFilter|CommandLineEventConsumer|ActiveScriptEventConsumer)\")\n| table _time, ComputerName, UserName, event_simpleName, CommandLine, ConsumerName\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-19\", \"Win-Sysmon-20\", \"Win-Sysmon-21\")\nGROUP BY hostName, user, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Rare enterprise management tools (e.g., SCCM/monitoring agents) using WMI subscriptions"
+      ],
+      "tuning_notes": [
+        "Exclude verified signed vendor consumer names documented in your baseline."
+      ],
+      "triage_steps": [
+        "Inspect filter query, trigger frequency, and exact script/command bound to the consumer."
+      ],
+      "containment": [
+        "Remove malicious filter/consumer/binding entries and hunt fleet-wide for matching consumer names."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/privilege-escalation/azure-owner-role-assigned.yml",
+      "slug": "azure-owner-role-assigned",
+      "tactic": "privilege-escalation",
+      "title": "Azure RBAC Owner or Contributor Role Assigned at Broad Scope",
+      "id": "3d7291de-71f7-4ffc-abfe-864cd362f868",
+      "status": "test",
+      "description": "Detects assignment of high-privilege Azure RBAC roles such as Owner or User Access Administrator at subscription or management-group scope.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.privilege-escalation",
+        "attack.persistence"
+      ],
+      "data_sources": [
+        "azure_activity"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationNameValue": "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nAzureActivity\n| where TimeGenerated > ago(Lookback)\n| where OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\"\n| where ActivityStatusValue == \"Success\"\n| extend RoleDef = tostring(parse_json(Properties).requestbody)\n| where RoleDef has_any (\"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\", \"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9\") // Owner, User Access Admin\n| project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, SubscriptionId, RoleDef\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:activity\" OR event_simpleName=AzureActivityEvent\n| search OperationNameValue=\"Microsoft.Authorization/roleAssignments/write\" ActivityStatusValue=\"Success\"\n| where match(Properties, \"(?i)(8e3af657-a8ff-443c-a75c-2fe8c4bcb635|18d7d88d-d35e-4fb5-a5c3-7773c20a72d9)\")\n| table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType = \"Azure-RoleAssignment-Write\"\n  AND (rawEventMsg CONTAIN \"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\" OR rawEventMsg CONTAIN \"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Terraform/IaC deployment pipelines onboarding new subscriptions under approved change control"
+      ],
+      "tuning_notes": [
+        "Exclude known CI/CD deployment service principals only for expected target subscriptions."
+      ],
+      "triage_steps": [
+        "Confirm who initiated the role assignment and what principal received broad access."
+      ],
+      "containment": [
+        "Delete unauthorized role assignments immediately and audit resources created or modified afterward."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/privilege-escalation/windows-uac-bypass-registry.yml",
+      "slug": "windows-uac-bypass-registry",
+      "tactic": "privilege-escalation",
+      "title": "Potential Windows UAC Bypass Registry Modification",
+      "id": "cf200d76-f624-4529-bdd8-b14a68045aef",
+      "status": "experimental",
+      "description": "Detects registry writes to known user-writable hijack keys (e.g., `ms-settings\\shell\\open\\command`) associated with User Account Control elevation bypasses.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.privilege-escalation",
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "registry_event"
+      ],
+      "logsource": {
+        "category": "registry_set",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "TargetObject|contains": [
+            "\\Software\\Classes\\ms-settings\\shell\\open\\command",
+            "\\Software\\Classes\\mscfile\\shell\\open\\command"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceRegistryEvents\n| where Timestamp > ago(Lookback)\n| where RegistryKey has_any (\"\\Classes\\ms-settings\\shell\\open\\command\", \"\\Classes\\mscfile\\shell\\open\\command\", \"\\Classes\\Folder\\shell\\open\\command\")\n| where ActionType == \"RegistryValueSet\"\n| project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName IN (RegGenericValueUpdate, AsepValueUpdate)\n| where match(RegObjectName, \"(?i)\\\\Classes\\\\(ms-settings|mscfile|Folder)\\\\shell\\\\open\\\\command\")\n| table _time, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-13\", \"Win-Security-4657\")\n  AND (regKey CONTAIN \"\\Classes\\ms-settings\\shell\\open\\command\" OR regKey CONTAIN \"\\Classes\\mscfile\\shell\\open\\command\")\nGROUP BY hostName, user, regKey\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Virtually none in standard enterprise environments"
+      ],
+      "tuning_notes": [
+        "Validate any custom shell handler software before suppressing."
+      ],
+      "triage_steps": [
+        "Inspect the referenced executable/command in `RegistryValueData` and initiating process tree."
+      ],
+      "containment": [
+        "Isolate host, revert registry key, and investigate preceding execution chain."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/privilege-escalation/entra-privileged-role-assignment.yml",
+      "slug": "entra-privileged-role-assignment",
+      "tactic": "privilege-escalation",
+      "title": "Privileged Directory Role Assigned in Entra ID",
+      "id": "01ce7357-9f44-425e-8236-729392dc16b5",
+      "status": "test",
+      "description": "Detects permanent or active assignment of high-privilege Entra ID directory roles (e.g., Global Administrator, Security Administrator, Exchange Administrator).",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.privilege-escalation",
+        "attack.persistence"
+      ],
+      "data_sources": [
+        "entra_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationName": [
+            "Add member to role"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet PrivRoles = dynamic([\"Global Administrator\", \"Privileged Role Administrator\", \"Security Administrator\", \"Exchange Administrator\", \"User Administrator\", \"Application Administrator\"]);\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName in (\"Add member to role\", \"Add eligible member to role\")\n| where Result == \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName),\n         TargetUser = tostring(TargetResources[0].userPrincipalName),\n         Props = tostring(TargetResources[0].modifiedProperties)\n| where Props has_any (PrivRoles)\n| project TimeGenerated, Actor, TargetUser, OperationName, Props\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:audit\" OR event_simpleName=EntraAuditEvent\n| where match(OperationName, \"(?i)Add (eligible )?member to role\") AND Result=\"success\"\n| where match(RoleName, \"(?i)(Global|Privileged Role|Security|Exchange|User|Application) Administrator\")\n| table _time, InitiatedByUser, TargetUser, RoleName, OperationName\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType = \"Azure-AD-AddMemberToRole\"\n  AND (rawEventMsg CONTAIN \"Global Administrator\" OR rawEventMsg CONTAIN \"Security Administrator\" OR rawEventMsg CONTAIN \"Exchange Administrator\" OR rawEventMsg CONTAIN \"Privileged Role Administrator\")\nGROUP BY user, targetUser\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized PIM elevation or documented IT role changes"
+      ],
+      "tuning_notes": [
+        "Separate standing/permanent assignments (high alert) from approved time-bound PIM activations."
+      ],
+      "triage_steps": [
+        "Confirm an approved change ticket or PIM justification exists.",
+        "Check the initiating admin's recent sign-in posture and IP."
+      ],
+      "containment": [
+        "Revert unauthorized role assignment immediately and audit actions performed under the elevated role."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/privilege-escalation/windows-token-impersonation-tool.yml",
+      "slug": "windows-token-impersonation-tool",
+      "tactic": "privilege-escalation",
+      "title": "Suspicious Elevated Child Process Spawning Unexpected System Shell",
+      "id": "88789dcc-58b1-40b6-b030-b78b61521e2f",
+      "status": "test",
+      "description": "Detects non-administrative service accounts or web/application processes spawning high-integrity interactive shells (`SYSTEM` context) unexpectedly.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.privilege-escalation",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "ParentImage|endswith": [
+            "\\w3wp.exe",
+            "\\sqlservr.exe",
+            "\\tomcat.exe"
+          ],
+          "Image|endswith": [
+            "\\cmd.exe",
+            "\\powershell.exe",
+            "\\whoami.exe"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet WebParents = dynamic([\"w3wp.exe\", \"sqlservr.exe\", \"tomcat.exe\", \"java.exe\", \"nginx.exe\", \"httpd.exe\"]);\nlet Shells = dynamic([\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"whoami.exe\", \"net.exe\", \"nltest.exe\"]);\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where InitiatingProcessFileName in~ (WebParents)\n| where FileName in~ (Shells)\n| project Timestamp, DeviceName, AccountName, ProcessIntegrityLevel, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(ParentBaseFileName, \"(?i)^(w3wp|sqlservr|tomcat|java|nginx|httpd)\\.exe$\")\n| where match(ImageFileName, \"(?i)\\\\(cmd|powershell|pwsh|whoami|net|nltest)\\.exe$\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND parentProcName IN (\"w3wp.exe\",\"sqlservr.exe\",\"tomcat.exe\",\"httpd.exe\",\"nginx.exe\")\n  AND procName IN (\"cmd.exe\",\"powershell.exe\",\"pwsh.exe\",\"whoami.exe\")\nGROUP BY hostName, parentProcName, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized application maintenance plugins executing diagnostic commands"
+      ],
+      "tuning_notes": [
+        "Exclude known internal admin plugins strictly by full command-line match."
+      ],
+      "triage_steps": [
+        "Check web server access logs around the exact timestamp for exploitation or webshell access."
+      ],
+      "containment": [
+        "Isolate server, review web roots for suspicious scripts, and patch exposed service."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/command-and-control/outbound-suspicious-user-agent.yml",
+      "slug": "outbound-suspicious-user-agent",
+      "tactic": "command-and-control",
+      "title": "Outbound HTTP Request Using Rare or Scripted User-Agent",
+      "id": "a30d2eb4-e968-4fc2-96f4-1fc53715324d",
+      "status": "experimental",
+      "description": "Detects outbound proxy/firewall requests using scripting or empty User-Agent strings toward rare external destinations.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.command-and-control"
+      ],
+      "data_sources": [
+        "proxy_traffic",
+        "firewall_traffic"
+      ],
+      "logsource": {
+        "category": "proxy",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "UserAgent|contains": [
+            "curl/",
+            "python-requests",
+            "Go-http-client",
+            "Wget/",
+            "PowerShell"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ScriptUAs = dynamic([\"curl/\", \"python-requests\", \"Go-http-client\", \"Wget/\", \"WindowsPowerShell\"]);\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where RequestClientApplication has_any (ScriptUAs)\n| where not (ipv4_is_private(DestinationIP))\n| summarize Hits = count(), Hosts = dcount(SourceIP), SampleUrls = make_set(RequestURL, 10)\n    by RequestClientApplication, DestinationHostName\n| where Hosts <= 2\n| order by Hits desc\n",
+        "crowdstrike": "sourcetype IN (\"fortigate:*\", \"proxy:*\")\n| where match(UserAgent, \"(?i)(curl/|python-requests|Go-http-client|Wget/|WindowsPowerShell)\")\n| eventstats dc(srcIpAddr) as HostCount by destHost\n| where HostCount <= 2\n| stats count as Hits values(url) as SampleUrls by srcIpAddr, destHost, UserAgent, HostCount\n| sort - Hits\n",
+        "fortisiem": "phEventCategory = 3\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\n  AND (httpUserAgent CONTAIN \"curl/\" OR httpUserAgent CONTAIN \"python-requests\" OR httpUserAgent CONTAIN \"Go-http-client\" OR httpUserAgent CONTAIN \"WindowsPowerShell\")\nGROUP BY srcIpAddr, destHostName, httpUserAgent\nCONDITION: COUNT(*) >= 3 WITHIN 15 MINUTE\n"
+      },
+      "falsepositives": [
+        "Developer workstations, package managers, or internal CI runners pulling updates"
+      ],
+      "tuning_notes": [
+        "Exclude approved developer subnets or known package registry destinations."
+      ],
+      "triage_steps": [
+        "Verify process lineage on the source endpoint and destination domain reputation."
+      ],
+      "containment": [
+        "Block malicious URLs/domains and inspect endpoint for staged payloads."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/windows-timestomp-indicator.yml",
+      "slug": "windows-timestomp-indicator",
+      "tactic": "defense-evasion",
+      "title": "Suspicious File Timestamp Modification via PowerShell",
+      "id": "2c9f1a12-6a7f-4528-9fd7-b292a3e724e3",
+      "status": "experimental",
+      "description": "Detects script commands explicitly altering `CreationTime` or `LastWriteTime` metadata on files in staging or execution directories.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "30m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "CreationTime",
+            "LastWriteTime",
+            "LastAccessTime"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n| where ProcessCommandLine has_any (\".CreationTime\", \".LastWriteTime\", \".LastAccessTime\")\n| where ProcessCommandLine has_any (\"\\Temp\\\", \"\\ProgramData\\\", \"\\Users\\Public\\\", \"\\System32\\\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(ImageFileName, \"(?i)\\\\(powershell|pwsh)\\.exe$\")\n| where match(CommandLine, \"(?i)\\.(CreationTime|LastWriteTime|LastAccessTime)\")\n| where match(CommandLine, \"(?i)(\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\|\\\\System32\\\\)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (cmdLine CONTAIN \".CreationTime\" OR cmdLine CONTAIN \".LastWriteTime\")\n  AND (cmdLine CONTAIN \"\\Temp\\\" OR cmdLine CONTAIN \"\\ProgramData\\\" OR cmdLine CONTAIN \"\\System32\\\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Build, archival, or backup utilities synchronizing file timestamps"
+      ],
+      "tuning_notes": [
+        "Exclude known CI/CD build runners and sanctioned backup scripts."
+      ],
+      "triage_steps": [
+        "Inspect the target file's hash, signature, and `$STANDARD_INFO` vs `$FILE_NAME` timestamps if forensic disk image exists."
+      ],
+      "containment": [
+        "Quarantine suspicious target binary and check for concurrent persistence mechanisms."
       ],
       "references": []
     },
@@ -824,6 +2927,389 @@
       "references": []
     },
     {
+      "path": "detections/discovery/network-internal-port-scan-fanout.yml",
+      "slug": "network-internal-port-scan-fanout",
+      "tactic": "discovery",
+      "title": "Internal Host Performing Rapid Port or Host Scan",
+      "id": "19e1074e-0c68-45c0-9e79-24582cf60bb6",
+      "status": "experimental",
+      "description": "Detects an internal endpoint hitting an abnormally high number of distinct destination ports or IPs within a short window, signaling internal reconnaissance.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.discovery"
+      ],
+      "data_sources": [
+        "firewall_traffic",
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "distinct_ports_gte": 30
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedScanners = dynamic([]); // Add Nessus/Qualys/OpenVAS scanner IPs\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and SourceIP !in (ApprovedScanners)\n| where ipv4_is_private(SourceIP) and ipv4_is_private(DestinationIP)\n| summarize DistinctPorts = dcount(DestinationPort), DistinctHosts = dcount(DestinationIP), Hits = count()\n    by SourceIP, bin(TimeGenerated, 5m)\n| where DistinctPorts >= 30 or DistinctHosts >= 25\n| order by DistinctHosts desc, DistinctPorts desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\" OR event_simpleName=NetworkConnectIP4\n| where cidrmatch(\"10.0.0.0/8\", srcIpAddr) OR cidrmatch(\"192.168.0.0/16\", srcIpAddr) OR cidrmatch(\"172.16.0.0/12\", srcIpAddr)\n| bucket _time span=5m\n| stats dc(destPort) as DistinctPorts dc(destIpAddr) as DistinctHosts count as Hits by _time, srcIpAddr\n| where DistinctPorts >= 30 OR DistinctHosts >= 25\n| sort - DistinctHosts\n",
+        "fortisiem": "phEventCategory = 3\n  AND srcIpAddr IN (PRIVATE_IP_RANGES)\n  AND destIpAddr IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(destPort) >= 30 OR DISTINCT(destIpAddr) >= 25 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized vulnerability scanners or network monitoring discovery tools"
+      ],
+      "tuning_notes": [
+        "Exclude documented vulnerability scanner IPs strictly."
+      ],
+      "triage_steps": [
+        "Identify the asset owner and initiating process via MDE or CrowdStrike."
+      ],
+      "containment": [
+        "Isolate source host if unauthorized scanning is confirmed."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/exfiltration/sharepoint-anonymous-link-created.yml",
+      "slug": "sharepoint-anonymous-link-created",
+      "tactic": "exfiltration",
+      "title": "Excessive Anonymous Sharing Links Created in SharePoint",
+      "id": "24a2a4ce-6aa0-4c79-bac6-3046ffeae148",
+      "status": "experimental",
+      "description": "Detects a burst of anonymous ('Anyone with the link') sharing links created in SharePoint or OneDrive, creating potential unintentional or malicious data exposure.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "cloud",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection": {
+          "Operation": "AnonymousLinkCreated"
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Threshold = 10;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application in (\"Microsoft SharePoint Online\", \"Microsoft OneDrive for Business\")\n| where ActionType == \"AnonymousLinkCreated\"\n| summarize LinkCount = count(), Files = make_set(tostring(RawEventData.SourceFileName), 15)\n    by AccountId, IPAddress, bin(Timestamp, 1h)\n| where LinkCount >= Threshold\n| order by LinkCount desc\n",
+        "crowdstrike": "sourcetype=\"o365:*\" OR event_simpleName=Office365Audit\n| search Operation=\"AnonymousLinkCreated\"\n| bucket _time span=1h\n| stats count as LinkCount values(SourceFileName) as Files by _time, UserId, ClientIP\n| where LinkCount >= 10\n| sort - LinkCount\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType = \"O365-SharePoint-AnonymousLinkCreated\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 10 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "Marketing or public relations teams distributing public press kits"
+      ],
+      "tuning_notes": [
+        "Exclude approved public-facing SharePoint sites while keeping strict alerts on Finance/HR/Legal sites."
+      ],
+      "triage_steps": [
+        "Inspect sensitivity labels and ownership of shared files.",
+        "Verify business need with the user and manager."
+      ],
+      "containment": [
+        "Revoke unnecessary anonymous links and tighten external sharing policy on the site."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/exfiltration/teams-external-file-share-spike.yml",
+      "slug": "teams-external-file-share-spike",
+      "tactic": "exfiltration",
+      "title": "Microsoft Teams External File Sharing Spike",
+      "id": "53d40172-2802-4f38-b335-e7767a6fad13",
+      "status": "experimental",
+      "description": "Detects an unusual surge in files shared through Microsoft Teams to external domains or guest recipients.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "cloud",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.exfiltration",
+        "attack.collection"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection": {
+          "Operation": [
+            "FileShared",
+            "SharingSet"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet InternalDomain = \"example.com\"; // Replace with your corporate domain\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Teams\" or tostring(RawEventData.SourceFileName) has \".\"\n| where ActionType in (\"SharingSet\", \"AddedToSecureLink\")\n| extend TargetUser = tostring(RawEventData.TargetUserOrGroupName)\n| where isnotempty(TargetUser) and TargetUser contains \"@\" and TargetUser !endswith InternalDomain\n| summarize ShareCount = count(), ExternalRecipients = make_set(TargetUser, 10)\n    by AccountId, bin(Timestamp, 1h)\n| where ShareCount >= 15\n| order by ShareCount desc\n",
+        "crowdstrike": "sourcetype=\"o365:*\" OR event_simpleName=Office365Audit\n| search Workload=\"MicrosoftTeams\" OR Workload=\"OneDrive\"\n| search Operation IN (\"SharingSet\", \"AddedToSecureLink\")\n| bucket _time span=1h\n| stats count as ShareCount values(TargetUserOrGroupName) as Recipients by _time, UserId\n| where ShareCount >= 15\n| sort - ShareCount\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"O365-Teams-SharingSet\", \"O365-Teams-AddedToSecureLink\")\nGROUP BY user\nCONDITION: COUNT(*) >= 15 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "Active external vendor projects or cross-company collaboration channels"
+      ],
+      "tuning_notes": [
+        "Exclude known partner tenant domains and require DLP sensitivity-label matching where available."
+      ],
+      "triage_steps": [
+        "Verify recipient domains and confirm whether files contain regulated or confidential content."
+      ],
+      "containment": [
+        "Revoke external sharing access and engage DLP/data owner if unauthorized."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/exfiltration/fortigate-dns-or-icmp-volume-spike.yml",
+      "slug": "fortigate-dns-or-icmp-volume-spike",
+      "tactic": "exfiltration",
+      "title": "Unusual Outbound DNS or ICMP Traffic Spike from Non-Server Host",
+      "id": "58b3215e-9be4-426f-99ec-5bb6d6fb975e",
+      "status": "experimental",
+      "description": "Detects abnormally high outbound DNS or ICMP byte volume from a workstation endpoint, pointing to potential covert exfiltration.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.exfiltration",
+        "attack.command-and-control"
+      ],
+      "data_sources": [
+        "firewall_traffic"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection": {
+          "DestinationPort": 53
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ThresholdMB = 50;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\"\n| where (DestinationPort == 53 or Protocol == \"ICMP\") and not (ipv4_is_private(DestinationIP))\n| summarize SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2), Sessions = count()\n    by SourceIP, DestinationIP, Protocol, bin(TimeGenerated, 1h)\n| where SentMB >= ThresholdMB\n| order by SentMB desc\n",
+        "crowdstrike": "sourcetype=\"fortigate:*\"\n| where destPort=53 OR proto=\"ICMP\"\n| where NOT cidrmatch(\"10.0.0.0/8\", destIpAddr) AND NOT cidrmatch(\"192.168.0.0/16\", destIpAddr) AND NOT cidrmatch(\"172.16.0.0/12\", destIpAddr)\n| bucket _time span=1h\n| stats sum(sentBytes) as TotalSentBytes count as Sessions by _time, srcIpAddr, destIpAddr, proto\n| where TotalSentBytes >= 52428800\n| sort - TotalSentBytes\n",
+        "fortisiem": "phEventCategory = 3\n  AND reptVendor = \"Fortinet\"\n  AND (destPort = 53 OR ipProto = 1)\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr, destIpAddr\nCONDITION: SUM(sentBytes) >= 52428800 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized DNS resolvers, monitoring pingers, or network diagnostic tests"
+      ],
+      "tuning_notes": [
+        "Exclude internal DNS forwarders and network monitoring appliances."
+      ],
+      "triage_steps": [
+        "Identify the source host process generating the DNS/ICMP volume and validate destination ownership."
+      ],
+      "containment": [
+        "Block unauthorized egress path and isolate compromised source host."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/initial-access/browser-download-script-archive-exec.yml",
+      "slug": "browser-download-script-archive-exec",
+      "tactic": "initial-access",
+      "title": "Script or Executable Launched from User Downloads or Temp Folder",
+      "id": "f4427ce6-c4a5-407c-bbb9-c7a86c7f672f",
+      "status": "experimental",
+      "description": "Detects direct execution of script interpreters or untrusted binaries from Downloads or extracted archive Temp paths shortly after creation.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.initial-access",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "Image|contains": [
+            "\\Downloads\\",
+            "\\AppData\\Local\\Temp\\"
+          ],
+          "Image|endswith": [
+            ".exe",
+            ".scr",
+            ".bat",
+            ".cmd",
+            ".ps1",
+            ".vbs"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FolderPath has_any (\"\\Downloads\\\", \"\\AppData\\Local\\Temp\\\")\n| where FileName matches regex @\"(?i)\\.(exe|scr|com|bat|cmd|ps1|vbs|js)$\"\n| where InitiatingProcessFileName in~ (\"explorer.exe\", \"winrar.exe\", \"7zfm.exe\", \"7z.exe\", \"cmd.exe\", \"powershell.exe\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, FolderPath, ProcessCommandLine, SHA256\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(ImageFileName, \"(?i)\\\\(Downloads|AppData\\\\Local\\\\Temp)\\\\.+\\.(exe|scr|com|bat|cmd|ps1|vbs|js)$\")\n| where match(ParentBaseFileName, \"(?i)^(explorer|winrar|7zfm|7z|cmd|powershell)\\.exe$\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (procName CONTAIN \"\\Downloads\\\" OR procName CONTAIN \"\\AppData\\Local\\Temp\\\")\n  AND parentProcName IN (\"explorer.exe\",\"winrar.exe\",\"7zfm.exe\",\"cmd.exe\",\"powershell.exe\")\nGROUP BY hostName, user, procName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Users legitimately installing downloaded software packages"
+      ],
+      "tuning_notes": [
+        "Exclude known signed vendor installers by signer certificate and trusted hash."
+      ],
+      "triage_steps": [
+        "Check file hash reputation, Mark-of-the-Web origin URL, and digital signature.",
+        "Inspect outbound connections spawned by the file."
+      ],
+      "containment": [
+        "Quarantine malicious binary, isolate host if executed, and block download URL."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/windows-startup-folder-drop.yml",
+      "slug": "windows-startup-folder-drop",
+      "tactic": "persistence",
+      "title": "Executable or Script Written to Windows Startup Folder",
+      "id": "a2dba8b9-6828-4bad-8cac-4afd9f819d6c",
+      "status": "test",
+      "description": "Detects creation of executables, shortcuts, or scripts inside per-user or all-users Windows Startup directories by non-installer processes.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "30m",
+      "tags": [
+        "attack.persistence"
+      ],
+      "data_sources": [
+        "file_creation"
+      ],
+      "logsource": {
+        "category": "file_event",
+        "product": "windows"
+      },
+      "detection": {
+        "selection": {
+          "TargetFilename|contains": "\\Start Menu\\Programs\\Startup\\",
+          "TargetFilename|endswith": [
+            ".exe",
+            ".lnk",
+            ".vbs",
+            ".ps1",
+            ".bat",
+            ".cmd"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceFileEvents\n| where Timestamp > ago(Lookback)\n| where FolderPath has \"\\Start Menu\\Programs\\Startup\\\"\n| where FileName matches regex @\"(?i)\\.(exe|scr|lnk|vbs|js|ps1|bat|cmd|hta)$\"\n| project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FileName, FolderPath, SHA256\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=FileWritten\n| where match(TargetFileName, \"(?i)\\\\Start Menu\\\\Programs\\\\Startup\\\\.+\\.(exe|scr|lnk|vbs|js|ps1|bat|cmd|hta)$\")\n| table _time, ComputerName, UserName, ContextBaseFileName, TargetFileName, SHA256HashData\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType = \"Win-Sysmon-11\"\n  AND fileName CONTAIN \"\\Start Menu\\Programs\\Startup\\\"\nGROUP BY hostName, user, fileName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Approved desktop applications or user-created productivity shortcuts"
+      ],
+      "tuning_notes": [
+        "Exclude trusted signed installer paths if noisy during enterprise rollouts."
+      ],
+      "triage_steps": [
+        "Inspect shortcut target arguments or script contents, plus the initiating process."
+      ],
+      "containment": [
+        "Quarantine unauthorized startup artifact after preserving forensic copy."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/entra-mfa-method-registered.yml",
+      "slug": "entra-mfa-method-registered",
+      "tactic": "persistence",
+      "title": "New MFA Method Registered in Entra ID",
+      "id": "a8081bc4-0dc5-40fa-ad46-745d5eee838e",
+      "status": "experimental",
+      "description": "Detects registration of a new MFA phone number, authenticator app, or FIDO key, highlighting post-compromise persistence when paired with anomalous sign-ins.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "identity",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.persistence",
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "entra_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "azure"
+      },
+      "detection": {
+        "selection": {
+          "OperationName": [
+            "User registered security info",
+            "Admin registered security info"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName has_any (\"User registered security info\", \"Admin registered security info\")\n| where Result == \"success\"\n| extend User = tostring(TargetResources[0].userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress),\n         Details = tostring(AdditionalDetails)\n| project TimeGenerated, User, ActorIP, OperationName, Details\n| order by TimeGenerated desc\n",
+        "crowdstrike": "sourcetype=\"azure:audit\" OR event_simpleName=EntraAuditEvent\n| where match(OperationName, \"(?i)registered security info\") AND Result=\"success\"\n| table _time, TargetUser, SourceIP, OperationName, ResultReason\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-UserRegisteredSecurityInfo\", \"Azure-AD-AdminRegisteredSecurityInfo\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Legitimate new-hire onboarding or employee device upgrades"
+      ],
+      "tuning_notes": [
+        "Raise severity to critical when preceded by risky sign-in, foreign IP, or impossible travel within 24 hours."
+      ],
+      "triage_steps": [
+        "Verify whether the registration occurred from a managed corporate device and expected location.",
+        "Confirm the action with the user through an out-of-band channel."
+      ],
+      "containment": [
+        "Remove unauthorized MFA methods, revoke all sessions, and force password reset."
+      ],
+      "references": []
+    },
+    {
       "path": "detections/persistence/registry-run-key-writable-path.yml",
       "slug": "registry-run-key-writable-path",
       "tactic": "persistence",
@@ -889,6 +3375,61 @@
       ],
       "containment": [
         "Remove unauthorized Run key entries after collecting forensic evidence and quarantine the target binary."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/linux-cron-persistence-suspicious.yml",
+      "slug": "linux-cron-persistence-suspicious",
+      "tactic": "persistence",
+      "title": "Suspicious Linux Cron Job Referencing Temp or Download Utility",
+      "id": "9359878e-528c-4eea-88df-7effb9596646",
+      "status": "experimental",
+      "description": "Detects creation or modification of cron jobs executing binaries from temporary directories or invoking remote download commands.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "30m",
+      "tags": [
+        "attack.persistence",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "file_creation",
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "linux"
+      },
+      "detection": {
+        "selection": {
+          "CommandLine|contains": [
+            "crontab",
+            "/etc/cron"
+          ]
+        },
+        "condition": "selection"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName =~ \"crontab\" or ProcessCommandLine has_any (\"/etc/cron\", \"/var/spool/cron\")\n| where ProcessCommandLine has_any (\"curl\", \"wget\", \"/tmp/\", \"/dev/shm/\", \"base64\", \"python\", \"bash -c\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "event_simpleName=ProcessRollup2\n| where match(CommandLine, \"(crontab|/etc/cron|/var/spool/cron)\")\n| where match(CommandLine, \"(curl|wget|/tmp/|/dev/shm/|base64|python|bash\\s+-c)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine\n| sort - _time\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Linux-Auditd-EXECVE\", \"Linux-Cron-Modified\")\n  AND (cmdLine CONTAIN \"curl\" OR cmdLine CONTAIN \"wget\" OR cmdLine CONTAIN \"/tmp/\" OR cmdLine CONTAIN \"/dev/shm/\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Scheduled monitoring/maintenance scripts managed by operations teams"
+      ],
+      "tuning_notes": [
+        "Exclude approved Ansible/Chef/Puppet service accounts deploying standard jobs."
+      ],
+      "triage_steps": [
+        "Read the full crontab entry and inspect any referenced script or URL."
+      ],
+      "containment": [
+        "Disable unauthorized cron entries and investigate how the modifying user gained access."
       ],
       "references": []
     },

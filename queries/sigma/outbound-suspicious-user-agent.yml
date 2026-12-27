@@ -1,0 +1,26 @@
+title: Outbound HTTP Request Using Rare or Scripted User-Agent
+id: a30d2eb4-e968-4fc2-96f4-1fc53715324d
+status: experimental
+description: Detects outbound proxy/firewall requests using scripting or empty User-Agent
+  strings toward rare external destinations.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.command-and-control
+logsource:
+  category: proxy
+  product: firewall
+detection:
+  selection:
+    UserAgent|contains:
+    - curl/
+    - python-requests
+    - Go-http-client
+    - Wget/
+    - PowerShell
+  condition: selection
+falsepositives:
+- Developer workstations, package managers, or internal CI runners pulling updates
+level: medium

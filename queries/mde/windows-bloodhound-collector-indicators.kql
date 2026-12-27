@@ -1,0 +1,12 @@
+// Title    : Anomalous Active Directory Graph Enumeration Tooling
+// ID       : ee5f7bc2-4deb-4b11-9663-f5b6efe5faf2
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.discovery
+// Source   : detections/discovery/windows-bloodhound-collector-indicators.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has_any ("SharpHound", "Invoke-BloodHound", "CollectionMethod", "All,GPOLocalGroup")
+   or FileName has_any ("sharphound", "bloodhound")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256
+| order by Timestamp desc

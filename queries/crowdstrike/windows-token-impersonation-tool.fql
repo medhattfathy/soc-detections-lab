@@ -1,0 +1,10 @@
+// Title    : Suspicious Elevated Child Process Spawning Unexpected System Shell
+// ID       : 88789dcc-58b1-40b6-b030-b78b61521e2f
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.privilege-escalation, attack.execution
+// Source   : detections/privilege-escalation/windows-token-impersonation-tool.yml
+event_simpleName=ProcessRollup2
+| where match(ParentBaseFileName, "(?i)^(w3wp|sqlservr|tomcat|java|nginx|httpd)\.exe$")
+| where match(ImageFileName, "(?i)\\(cmd|powershell|pwsh|whoami|net|nltest)\.exe$")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time

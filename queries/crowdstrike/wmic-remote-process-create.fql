@@ -1,0 +1,10 @@
+// Title    : WMIC Process Creation or Remote Execution Pattern
+// ID       : 5ca5de9a-c1ff-416c-af1a-47feba83fa4d
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.execution, attack.lateral-movement
+// Source   : detections/execution/wmic-remote-process-create.yml
+event_simpleName=ProcessRollup2 ImageFileName="*\wmic.exe"
+| where (match(CommandLine, "(?i)process") AND match(CommandLine, "(?i)create"))
+   OR match(CommandLine, "(?i)(/format:|https?://)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time

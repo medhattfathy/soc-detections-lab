@@ -1,0 +1,10 @@
+-- Title    : High-Rate Failed Logins Against FortiGate Admin Interface
+-- ID       : 8c4bcb1b-61b1-4c8b-a7fa-9a828fdad314
+-- Severity : high | Status: test | Domain: network
+-- Tags     : attack.initial-access, attack.credential-access
+-- Source   : detections/initial-access/fortigate-bruteforce-admin-portal.yml
+phEventCategory = 2
+  AND reptVendor = "Fortinet"
+  AND eventType = "FortiGate-admin-login-fail"
+GROUP BY hostName, srcIpAddr
+CONDITION: COUNT(*) >= 10 WITHIN 10 MINUTE

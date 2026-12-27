@@ -1,0 +1,64 @@
+title: Azure RBAC Owner or Contributor Role Assigned at Broad Scope
+id: 3d7291de-71f7-4ffc-abfe-864cd362f868
+status: test
+description: Detects assignment of high-privilege Azure RBAC roles such as Owner or User Access Administrator at subscription or management-group scope.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.privilege-escalation
+- attack.persistence
+data_sources:
+- azure_activity
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    AzureActivity
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
+
+    | where ActivityStatusValue == "Success"
+
+    | extend RoleDef = tostring(parse_json(Properties).requestbody)
+
+    | where RoleDef has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9") // Owner, User Access Admin
+
+    | project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, SubscriptionId, RoleDef
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+
+    | search OperationNameValue="Microsoft.Authorization/roleAssignments/write" ActivityStatusValue="Success"
+
+    | where match(Properties, "(?i)(8e3af657-a8ff-443c-a75c-2fe8c4bcb635|18d7d88d-d35e-4fb5-a5c3-7773c20a72d9)")
+
+    | table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType = \"Azure-RoleAssignment-Write\"\n  AND (rawEventMsg CONTAIN \"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\" OR rawEventMsg CONTAIN \"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Terraform/IaC deployment pipelines onboarding new subscriptions under approved change control
+tuning_notes:
+- Exclude known CI/CD deployment service principals only for expected target subscriptions.
+triage_steps:
+- Confirm who initiated the role assignment and what principal received broad access.
+containment:
+- Delete unauthorized role assignments immediately and audit resources created or modified afterward.
+references: []

@@ -1,0 +1,10 @@
+-- Title    : Anomalous Active Directory Graph Enumeration Tooling
+-- ID       : ee5f7bc2-4deb-4b11-9663-f5b6efe5faf2
+-- Severity : high | Status: test | Domain: endpoint
+-- Tags     : attack.discovery
+-- Source   : detections/discovery/windows-bloodhound-collector-indicators.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND (cmdLine CONTAIN "SharpHound" OR cmdLine CONTAIN "Invoke-BloodHound" OR cmdLine CONTAIN "CollectionMethod")
+GROUP BY hostName, user, procName
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

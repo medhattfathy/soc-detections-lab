@@ -1,0 +1,66 @@
+title: Suspicious File Timestamp Modification via PowerShell
+id: 2c9f1a12-6a7f-4528-9fd7-b292a3e724e3
+status: experimental
+description: Detects script commands explicitly altering `CreationTime` or `LastWriteTime` metadata on files in staging or execution directories.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: endpoint
+noise_profile: low
+response_sla: 30m
+tags:
+- attack.defense-evasion
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - CreationTime
+    - LastWriteTime
+    - LastAccessTime
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FileName in~ ("powershell.exe", "pwsh.exe")
+
+    | where ProcessCommandLine has_any (".CreationTime", ".LastWriteTime", ".LastAccessTime")
+
+    | where ProcessCommandLine has_any ("\Temp\", "\ProgramData\", "\Users\Public\", "\System32\")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2
+
+    | where match(ImageFileName, "(?i)\\(powershell|pwsh)\.exe$")
+
+    | where match(CommandLine, "(?i)\.(CreationTime|LastWriteTime|LastAccessTime)")
+
+    | where match(CommandLine, "(?i)(\\Temp\\|\\ProgramData\\|\\Users\\Public\\|\\System32\\)")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (cmdLine CONTAIN \".CreationTime\" OR cmdLine CONTAIN \".LastWriteTime\")\n  AND (cmdLine CONTAIN \"\\Temp\\\" OR cmdLine CONTAIN \"\\ProgramData\\\" OR cmdLine CONTAIN \"\\System32\\\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Build, archival, or backup utilities synchronizing file timestamps
+tuning_notes:
+- Exclude known CI/CD build runners and sanctioned backup scripts.
+triage_steps:
+- Inspect the target file's hash, signature, and `$STANDARD_INFO` vs `$FILE_NAME` timestamps if forensic disk image exists.
+containment:
+- Quarantine suspicious target binary and check for concurrent persistence mechanisms.
+references: []

@@ -1,0 +1,51 @@
+title: WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts
+id: d87881e7-a049-473c-9070-350759e67e32
+status: experimental
+description: Detects a single endpoint initiating WinRM (`5985`/`5986`) connections to an unusually high number of internal hosts within 15 minutes.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: medium
+response_sla: 15m
+tags:
+- attack.lateral-movement
+data_sources:
+- network_connection
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    DestinationPort:
+    - 5985
+    - 5986
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet ApprovedMgmtHosts = dynamic([]); // Add Ansible/SCCM/Jump hosts\nDeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where DeviceName !in~ (ApprovedMgmtHosts)\n| where RemotePort in (5985, 5986) and RemoteIPType == \"Private\"\n| summarize TargetCount = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),\n            Procs = make_set(InitiatingProcessFileName, 5)\n    by DeviceName, AccountName, bin(Timestamp, 15m)\n| where TargetCount >= 5\n| order by TargetCount desc\n"
+  crowdstrike: 'event_simpleName=NetworkConnectIP4
+
+    | where RemotePort IN (5985, 5986)
+
+    | where cidrmatch("10.0.0.0/8", RemoteAddressIP4) OR cidrmatch("192.168.0.0/16", RemoteAddressIP4) OR cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+
+    | bucket _time span=15m
+
+    | stats dc(RemoteAddressIP4) as TargetCount values(RemoteAddressIP4) as Targets values(ContextBaseFileName) as Procs by _time, ComputerName
+
+    | where TargetCount >= 5
+
+    | sort - TargetCount
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND destPort IN (5985, 5986)\n  AND destIpAddr IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(destIpAddr) >= 5 WITHIN 15 MINUTE\n"
+falsepositives:
+- Configuration management servers, Ansible controllers, or authorized admin patch scripts
+tuning_notes:
+- Exclude verified management host IPs and service accounts strictly.
+triage_steps:
+- Verify source host role and check authenticating user account across target hosts.
+containment:
+- Isolate source host if unauthorized and inspect executed commands on reached targets.
+references: []

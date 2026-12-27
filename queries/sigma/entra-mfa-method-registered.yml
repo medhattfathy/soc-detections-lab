@@ -1,0 +1,24 @@
+title: New MFA Method Registered in Entra ID
+id: a8081bc4-0dc5-40fa-ad46-745d5eee838e
+status: experimental
+description: Detects registration of a new MFA phone number, authenticator app, or
+  FIDO key, highlighting post-compromise persistence when paired with anomalous sign-ins.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.credential-access
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - User registered security info
+    - Admin registered security info
+  condition: selection
+falsepositives:
+- Legitimate new-hire onboarding or employee device upgrades
+level: medium

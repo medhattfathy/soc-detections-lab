@@ -1,0 +1,52 @@
+title: Internal SMB or RDP Connection Fan-Out
+id: a792fc3e-8bc8-414f-9681-7e980e040772
+status: test
+description: Detects a single endpoint opening SMB (445) or RDP (3389) connections to unusually many internal hosts within 15 minutes.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: network
+noise_profile: medium
+response_sla: 15m
+tags:
+- attack.lateral-movement
+data_sources:
+- firewall_traffic
+- network_connection
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection:
+    DestinationPort:
+    - 445
+    - 3389
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet ApprovedJumpHosts = dynamic([]); // Add admin jump boxes / patch servers\nDeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where DeviceName !in~ (ApprovedJumpHosts)\n| where RemotePort in (445, 3389) and RemoteIPType == \"Private\"\n| summarize TargetHosts = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),\n            Ports = make_set(RemotePort), Procs = make_set(InitiatingProcessFileName, 5)\n    by DeviceName, AccountName, bin(Timestamp, 15m)\n| where TargetHosts >= 8\n| order by TargetHosts desc\n"
+  crowdstrike: 'event_simpleName=NetworkConnectIP4
+
+    | where RemotePort IN (445, 3389)
+
+    | where cidrmatch("10.0.0.0/8", RemoteAddressIP4) OR cidrmatch("192.168.0.0/16", RemoteAddressIP4) OR cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+
+    | bucket _time span=15m
+
+    | stats dc(RemoteAddressIP4) as TargetHosts values(RemotePort) as Ports values(RemoteAddressIP4) as Targets by _time, ComputerName
+
+    | where TargetHosts >= 8
+
+    | sort - TargetHosts
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND destPort IN (445, 3389)\n  AND destIpAddr IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(destIpAddr) >= 8 WITHIN 15 MINUTE\n"
+falsepositives:
+- Backup servers, file-share scanners, or IT helpdesk jump hosts
+tuning_notes:
+- Allow-list verified jump hosts and dedicated infrastructure monitoring servers.
+triage_steps:
+- Check authentication events and remote execution artifacts on targeted machines.
+containment:
+- Isolate source host if unauthorized and restrict lateral SMB/RDP paths via segmentation.
+references: []

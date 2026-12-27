@@ -1,0 +1,11 @@
+// Title    : Suspicious PowerShell Script-Scanning Evasion Indicators
+// ID       : 12f8647e-f7df-4a01-bbb1-a82a23099937
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.defense-evasion, attack.execution
+// Source   : detections/defense-evasion/windows-amsi-scriptblock-bypass.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has_any ("amsiInitFailed", "AmsiUtils", "EtwEventWrite", "ScriptBlockLogging")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc

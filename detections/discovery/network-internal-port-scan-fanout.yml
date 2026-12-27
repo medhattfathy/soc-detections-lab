@@ -1,0 +1,48 @@
+title: Internal Host Performing Rapid Port or Host Scan
+id: 19e1074e-0c68-45c0-9e79-24582cf60bb6
+status: experimental
+description: Detects an internal endpoint hitting an abnormally high number of distinct destination ports or IPs within a short window, signaling internal reconnaissance.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: network
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.discovery
+data_sources:
+- firewall_traffic
+- network_connection
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection:
+    distinct_ports_gte: 30
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet ApprovedScanners = dynamic([]); // Add Nessus/Qualys/OpenVAS scanner IPs\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and SourceIP !in (ApprovedScanners)\n| where ipv4_is_private(SourceIP) and ipv4_is_private(DestinationIP)\n| summarize DistinctPorts = dcount(DestinationPort), DistinctHosts = dcount(DestinationIP), Hits = count()\n    by SourceIP, bin(TimeGenerated, 5m)\n| where DistinctPorts >= 30 or DistinctHosts >= 25\n| order by DistinctHosts desc, DistinctPorts desc\n"
+  crowdstrike: 'sourcetype="fortigate:*" OR event_simpleName=NetworkConnectIP4
+
+    | where cidrmatch("10.0.0.0/8", srcIpAddr) OR cidrmatch("192.168.0.0/16", srcIpAddr) OR cidrmatch("172.16.0.0/12", srcIpAddr)
+
+    | bucket _time span=5m
+
+    | stats dc(destPort) as DistinctPorts dc(destIpAddr) as DistinctHosts count as Hits by _time, srcIpAddr
+
+    | where DistinctPorts >= 30 OR DistinctHosts >= 25
+
+    | sort - DistinctHosts
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND srcIpAddr IN (PRIVATE_IP_RANGES)\n  AND destIpAddr IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(destPort) >= 30 OR DISTINCT(destIpAddr) >= 25 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized vulnerability scanners or network monitoring discovery tools
+tuning_notes:
+- Exclude documented vulnerability scanner IPs strictly.
+triage_steps:
+- Identify the asset owner and initiating process via MDE or CrowdStrike.
+containment:
+- Isolate source host if unauthorized scanning is confirmed.
+references: []

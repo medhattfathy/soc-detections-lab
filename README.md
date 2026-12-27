@@ -21,7 +21,11 @@ flowchart LR
 
 ## What Makes This Repo Practical on Shift
 
-- **14 multi-platform detections** spanning **Endpoint** (Windows, LOLBins, ClickFix, LSASS, persistence, tampering, AD recon, lateral movement, staging), **Identity** (VPN/Entra password spray → success), **Cloud** (M365 suspicious inbox forwarding rules), and **Network** (C2 low-jitter beaconing & FortiGate large outbound upload).
+- **60 multi-platform detections** spanning:
+  - **Microsoft Cloud** (Entra ID, M365, Exchange Online, SharePoint/OneDrive, Teams, Azure RBAC & Key Vault)
+  - **Identity** (VPN/Entra password spray → success, MFA fatigue, impossible travel, legacy auth)
+  - **Endpoint** (Windows & Linux: ClickFix, LOLBins, LSASS, NTDS, UAC bypass, WMI/Run/Startup/Cron persistence, ransomware pre-encryption)
+  - **Network / FortiGate** (C2 beaconing, DNS tunneling, suspicious User-Agents, firewall/syslog tampering, lateral SMB/RDP/WinRM fan-out, exfiltration spikes)
 - **One YAML → 5 Exports**: Every rule compiles cleanly to standalone `.kql`, `.fql`, `.fsiem`, pure Sigma `.yml`, and `dist/detections.json` — zero drift between SIEMs and docs.
 - **Tuned for Real SOC Work**: Every rule tracks `domain`, `noise_profile`, `response_sla`, `data_sources`, `falsepositives`, `tuning_notes`, `triage_steps`, and `containment`.
 - **Fast CLI Shift Tools**:
@@ -100,5 +104,5 @@ Never commit real internal hostnames, IPs, tenant IDs, tokens, or raw exported l
 ريبو **Detection-as-Code** عملي لشغل **SOC Tier-less** على **MDE / Sentinel (KQL)** و **CrowdStrike Falcon (Event Search)** و **FortiSIEM / FortiGate**.
 
 - كل رول في ملف `YAML` واحد بيطلعلك تلقائياً ملفات جاهزة للاستيراد: `.kql` و `.fql` و `.fsiem` و **Sigma** نضيف و `dist/detections.json`.
-- يغطي **14 رول** عبر الـ Endpoint (بما فيها ClickFix و LSASS و LOLBins و AD Recon) والـ Identity (VPN Spray → Success) والـ Cloud (M365 Inbox Rules) والـ Network (Beaconing و Large Outbound Upload).
+- يغطي **60 رول** موزعة على: **Microsoft Cloud** (Entra ID / M365 / Exchange / SharePoint / Teams / Azure)، **Identity** (Spray, MFA Fatigue, Impossible Travel, Legacy Auth)، **Endpoint** (Windows & Linux)، و **Network / FortiGate**.
 - معاه **اسكريبتين عمليين للشفت**: `search_rules.py` (تطلع الكويري فوراً من التيرمينال) و `new_rule.py` (تعمل رول جديدة بـ UUID جاهز).

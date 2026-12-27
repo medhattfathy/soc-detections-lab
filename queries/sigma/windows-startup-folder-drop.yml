@@ -1,0 +1,28 @@
+title: Executable or Script Written to Windows Startup Folder
+id: a2dba8b9-6828-4bad-8cac-4afd9f819d6c
+status: test
+description: Detects creation of executables, shortcuts, or scripts inside per-user
+  or all-users Windows Startup directories by non-installer processes.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+logsource:
+  category: file_event
+  product: windows
+detection:
+  selection:
+    TargetFilename|contains: \Start Menu\Programs\Startup\
+    TargetFilename|endswith:
+    - .exe
+    - .lnk
+    - .vbs
+    - .ps1
+    - .bat
+    - .cmd
+  condition: selection
+falsepositives:
+- Approved desktop applications or user-created productivity shortcuts
+level: medium

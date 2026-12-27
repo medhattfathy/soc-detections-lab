@@ -1,0 +1,21 @@
+title: FortiGate SSL-VPN Login Success from Unexpected Country
+id: 3faa3527-9b90-41d5-b479-2c025395c621
+status: experimental
+description: Detects successful FortiGate SSL-VPN authentication originating from
+  countries outside approved operational regions.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.initial-access
+logsource:
+  category: authentication
+  product: firewall
+detection:
+  selection:
+    action: tunnel-up
+  condition: selection
+falsepositives:
+- Employees traveling internationally without notifying IT/SOC
+level: high

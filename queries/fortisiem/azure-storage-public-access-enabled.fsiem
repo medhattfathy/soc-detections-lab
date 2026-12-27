@@ -1,0 +1,10 @@
+-- Title    : Azure Storage Account Modified for Public Blob Access
+-- ID       : acb8dc08-664b-4226-a600-a03d2de9c889
+-- Severity : high | Status: experimental | Domain: cloud
+-- Tags     : attack.impact, attack.exfiltration
+-- Source   : detections/impact/azure-storage-public-access-enabled.yml
+phEventCategory = 4
+  AND eventType = "Azure-StorageAccount-Write"
+  AND rawEventMsg CONTAIN "allowBlobPublicAccess" AND rawEventMsg CONTAIN "true"
+GROUP BY user, srcIpAddr
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

@@ -1,0 +1,50 @@
+title: Unusual Outbound DNS or ICMP Traffic Spike from Non-Server Host
+id: 58b3215e-9be4-426f-99ec-5bb6d6fb975e
+status: experimental
+description: Detects abnormally high outbound DNS or ICMP byte volume from a workstation endpoint, pointing to potential covert exfiltration.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: network
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.exfiltration
+- attack.command-and-control
+data_sources:
+- firewall_traffic
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection:
+    DestinationPort: 53
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet ThresholdMB = 50;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\"\n| where (DestinationPort == 53 or Protocol == \"ICMP\") and not (ipv4_is_private(DestinationIP))\n| summarize SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2), Sessions = count()\n    by SourceIP, DestinationIP, Protocol, bin(TimeGenerated, 1h)\n| where SentMB >= ThresholdMB\n| order by SentMB desc\n"
+  crowdstrike: 'sourcetype="fortigate:*"
+
+    | where destPort=53 OR proto="ICMP"
+
+    | where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+
+    | bucket _time span=1h
+
+    | stats sum(sentBytes) as TotalSentBytes count as Sessions by _time, srcIpAddr, destIpAddr, proto
+
+    | where TotalSentBytes >= 52428800
+
+    | sort - TotalSentBytes
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND reptVendor = \"Fortinet\"\n  AND (destPort = 53 OR ipProto = 1)\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr, destIpAddr\nCONDITION: SUM(sentBytes) >= 52428800 WITHIN 60 MINUTE\n"
+falsepositives:
+- Authorized DNS resolvers, monitoring pingers, or network diagnostic tests
+tuning_notes:
+- Exclude internal DNS forwarders and network monitoring appliances.
+triage_steps:
+- Identify the source host process generating the DNS/ICMP volume and validate destination ownership.
+containment:
+- Block unauthorized egress path and isolate compromised source host.
+references: []

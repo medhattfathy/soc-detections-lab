@@ -1,0 +1,28 @@
+title: Successful Entra ID Sign-In via Legacy Authentication Protocol
+id: 81a13a9b-70ff-49de-a361-e7b860e9cd43
+status: test
+description: Identifies successful sign-ins using legacy mail or client protocols
+  that typically bypass modern MFA enforcement.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.initial-access
+- attack.defense-evasion
+logsource:
+  category: authentication
+  product: azure
+detection:
+  selection:
+    ResultType: '0'
+    ClientAppUsed:
+    - IMAP4
+    - POP3
+    - SMTP
+    - Exchange ActiveSync
+    - Authenticated SMTP
+  condition: selection
+falsepositives:
+- Legacy multifunction printers or approved SMTP relay service accounts
+level: high

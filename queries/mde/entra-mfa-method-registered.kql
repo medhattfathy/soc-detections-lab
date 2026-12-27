@@ -1,0 +1,15 @@
+// Title    : New MFA Method Registered in Entra ID
+// ID       : a8081bc4-0dc5-40fa-ad46-745d5eee838e
+// Severity : medium | Status: experimental | Domain: identity
+// Tags     : attack.persistence, attack.credential-access
+// Source   : detections/persistence/entra-mfa-method-registered.yml
+let Lookback = 24h;
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName has_any ("User registered security info", "Admin registered security info")
+| where Result == "success"
+| extend User = tostring(TargetResources[0].userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         Details = tostring(AdditionalDetails)
+| project TimeGenerated, User, ActorIP, OperationName, Details
+| order by TimeGenerated desc

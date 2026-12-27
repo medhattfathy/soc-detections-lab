@@ -1,0 +1,10 @@
+-- Title    : Internal SMB or RDP Connection Fan-Out
+-- ID       : a792fc3e-8bc8-414f-9681-7e980e040772
+-- Severity : high | Status: test | Domain: network
+-- Tags     : attack.lateral-movement
+-- Source   : detections/lateral-movement/smb-rdp-internal-fanout.yml
+phEventCategory = 3
+  AND destPort IN (445, 3389)
+  AND destIpAddr IN (PRIVATE_IP_RANGES)
+GROUP BY srcIpAddr
+CONDITION: DISTINCT(destIpAddr) >= 8 WITHIN 15 MINUTE

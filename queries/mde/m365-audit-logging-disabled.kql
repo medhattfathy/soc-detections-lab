@@ -1,0 +1,15 @@
+// Title    : Microsoft 365 Unified or Mailbox Audit Logging Disabled
+// ID       : 9ef010ed-5dd0-45e9-82cb-1b273138165f
+// Severity : critical | Status: test | Domain: cloud
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/m365-audit-logging-disabled.yml
+let Lookback = 24h;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online"
+| where ActionType in ("Set-AdminAuditLogConfig", "Set-Mailbox")
+| extend Params = tostring(RawEventData.Parameters)
+| where Params has_any ("UnifiedAuditLogIngestionEnabled", "AuditDisabled", "AuditEnabled")
+| where Params has_any ("False", "True")
+| project Timestamp, AccountDisplayName, AccountId, IPAddress, ActionType, Params
+| order by Timestamp desc

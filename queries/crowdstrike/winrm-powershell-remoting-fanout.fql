@@ -1,0 +1,12 @@
+// Title    : WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts
+// ID       : d87881e7-a049-473c-9070-350759e67e32
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.lateral-movement
+// Source   : detections/lateral-movement/winrm-powershell-remoting-fanout.yml
+event_simpleName=NetworkConnectIP4
+| where RemotePort IN (5985, 5986)
+| where cidrmatch("10.0.0.0/8", RemoteAddressIP4) OR cidrmatch("192.168.0.0/16", RemoteAddressIP4) OR cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+| bucket _time span=15m
+| stats dc(RemoteAddressIP4) as TargetCount values(RemoteAddressIP4) as Targets values(ContextBaseFileName) as Procs by _time, ComputerName
+| where TargetCount >= 5
+| sort - TargetCount

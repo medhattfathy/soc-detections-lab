@@ -6,6 +6,24 @@ Each rule is exported both in this pack and as an individual `.kql` file ready f
 
 ## Queries
 
+### Active Directory Database (NTDS.dit) Extraction Activity
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.credential-access` | **Standalone:** [`windows-ntds-shadowcopy-access.kql`](windows-ntds-shadowcopy-access.kql) | **Source:** [`detections/credential-access/windows-ntds-shadowcopy-access.yml`](../../detections/credential-access/windows-ntds-shadowcopy-access.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where (FileName =~ "ntdsutil.exe" and ProcessCommandLine has_any ("ifm", "create full", "ntds"))
+   or ProcessCommandLine has "ntds.dit"
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude verified AD backup service accounts only on approved backup schedules.
+
 ### Anomalous Access or Dumping Activity Targeting LSASS
 
 - **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
@@ -31,6 +49,166 @@ union CmdDump, MemAccess
 **Tuning Notes:**
 - Validate vendor-signed EDR and OS exclusions by signer certificate and canonical path, not filename alone.
 - Require change-ticket verification before suppressing any manual dump activity.
+
+### MFA Push Fatigue Burst Followed by Sign-In Success
+
+- **Severity:** `critical` | **Domain:** `identity` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.credential-access`, `attack.initial-access` | **Standalone:** [`entra-mfa-fatigue-burst.kql`](entra-mfa-fatigue-burst.kql) | **Source:** [`detections/credential-access/entra-mfa-fatigue-burst.yml`](../../detections/credential-access/entra-mfa-fatigue-burst.yml)
+
+```kusto
+let Lookback = 24h;
+let MfaFails = SigninLogs
+| where TimeGenerated > ago(Lookback)
+| where ResultType in ("500121", "50074", "50076")
+| summarize FailCount = count(), FailIPs = make_set(IPAddress, 5), FirstFail = min(TimeGenerated), LastFail = max(TimeGenerated)
+    by UserPrincipalName, bin(TimeGenerated, 15m)
+| where FailCount >= 5;
+let Successes = SigninLogs
+| where TimeGenerated > ago(Lookback) and ResultType == "0"
+| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress, AppDisplayName;
+MfaFails
+| join kind=inner Successes on UserPrincipalName
+| where SuccessTime between (FirstFail .. (LastFail + 15m))
+| project FirstFail, LastFail, SuccessTime, UserPrincipalName, FailCount, FailIPs, SuccessIP, AppDisplayName
+| order by SuccessTime desc
+```
+
+**Tuning Notes:**
+- Lower threshold to 3 denials for privileged administrator accounts.
+
+### Windows Credential Registry Hive Export via reg.exe
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.credential-access` | **Standalone:** [`windows-registry-hive-save.kql`](windows-registry-hive-save.kql) | **Source:** [`detections/credential-access/windows-registry-hive-save.yml`](../../detections/credential-access/windows-registry-hive-save.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName =~ "reg.exe"
+| where ProcessCommandLine has_any (" save ", " export ")
+| where ProcessCommandLine has_any ("sam", "security", "system")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Suppress only with active IR/change ticket verification.
+
+### Azure Diagnostic Setting or Activity Log Alert Deleted
+
+- **Severity:** `critical` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`azure-diagnostic-settings-deleted.kql`](azure-diagnostic-settings-deleted.kql) | **Source:** [`detections/defense-evasion/azure-diagnostic-settings-deleted.yml`](../../detections/defense-evasion/azure-diagnostic-settings-deleted.yml)
+
+```kusto
+let Lookback = 24h;
+AzureActivity
+| where TimeGenerated > ago(Lookback)
+| where OperationNameValue has_any ("diagnosticSettings/delete", "activityLogAlerts/delete", "logProfiles/delete")
+| where ActivityStatusValue == "Success"
+| project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId = _ResourceId
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Require change-ticket correlation for any diagnostic deletion.
+
+### Entra ID Conditional Access Policy Modified or Disabled
+
+- **Severity:** `critical` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`entra-conditional-access-modified.kql`](entra-conditional-access-modified.kql) | **Source:** [`detections/defense-evasion/entra-conditional-access-modified.yml`](../../detections/defense-evasion/entra-conditional-access-modified.yml)
+
+```kusto
+let Lookback = 24h;
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName has_any ("conditional access policy")
+| where Result == "success"
+| extend Actor = tostring(InitiatedBy.user.userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         PolicyName = tostring(TargetResources[0].displayName)
+| project TimeGenerated, Actor, ActorIP, OperationName, PolicyName, ModifiedProps = tostring(TargetResources[0].modifiedProperties)
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Monitor specifically for state transitions from `enabled` to `disabled` or added exclusion groups.
+
+### FortiGate Syslog or SIEM Logging Configuration Modified
+
+- **Severity:** `critical` | **Domain:** `network` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`fortigate-syslog-config-changed.kql`](fortigate-syslog-config-changed.kql) | **Source:** [`detections/defense-evasion/fortigate-syslog-config-changed.yml`](../../detections/defense-evasion/fortigate-syslog-config-changed.yml)
+
+```kusto
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Message has_any ("log.syslogd", "log.fortianalyzer")
+| where Message has_any ("disable", "Delete", "server")
+| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Message
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Verify against active SIEM maintenance records.
+
+### Microsoft 365 Unified or Mailbox Audit Logging Disabled
+
+- **Severity:** `critical` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`m365-audit-logging-disabled.kql`](m365-audit-logging-disabled.kql) | **Source:** [`detections/defense-evasion/m365-audit-logging-disabled.yml`](../../detections/defense-evasion/m365-audit-logging-disabled.yml)
+
+```kusto
+let Lookback = 24h;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online"
+| where ActionType in ("Set-AdminAuditLogConfig", "Set-Mailbox")
+| extend Params = tostring(RawEventData.Parameters)
+| where Params has_any ("UnifiedAuditLogIngestionEnabled", "AuditDisabled", "AuditEnabled")
+| where Params has_any ("False", "True")
+| project Timestamp, AccountDisplayName, AccountId, IPAddress, ActionType, Params
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Verify parameter value explicitly reflects disabling auditing (`False` for enabled flag / `True` for disabled flag).
+
+### Suspicious Linux Interactive Shell Redirection Pattern
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.execution`, `attack.command-and-control` | **Standalone:** [`linux-reverse-shell-pattern.kql`](linux-reverse-shell-pattern.kql) | **Source:** [`detections/execution/linux-reverse-shell-pattern.yml`](../../detections/execution/linux-reverse-shell-pattern.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has_any ("/dev/tcp/", "mkfifo", "nc -e", "ncat -e", "bash -i")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude approved lab/testing subnets strictly with active engagement windows.
+
+### Volume Shadow Copy or Backup Recovery Deletion
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.impact`, `attack.defense-evasion` | **Standalone:** [`ransomware-shadowcopy-deletion.kql`](ransomware-shadowcopy-deletion.kql) | **Source:** [`detections/impact/ransomware-shadowcopy-deletion.yml`](../../detections/impact/ransomware-shadowcopy-deletion.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where (FileName =~ "vssadmin.exe" and ProcessCommandLine has_all ("delete", "shadows"))
+   or (FileName =~ "wbadmin.exe" and ProcessCommandLine has "delete")
+   or (FileName =~ "bcdedit.exe" and ProcessCommandLine has_any ("recoveryenabled no", "ignoreallfailures"))
+   or (FileName =~ "wmic.exe" and ProcessCommandLine has_all ("shadowcopy", "delete"))
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude verified backup scripts only after confirming exact signed parent process.
 
 ### VPN or Identity Password Spraying Followed by Successful Sign-In
 
@@ -64,6 +242,27 @@ Failures
 **Tuning Notes:**
 - Exclude verified corporate egress/NAT IP ranges only after validating MFA enforcement.
 - Lower `MinFailedUsers` threshold for privileged VPN portals or accounts without phishing-resistant MFA.
+
+### High-Volume MailItemsAccessed Burst from Single IP
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `20m`
+- **Tags:** `attack.collection`, `attack.exfiltration` | **Standalone:** [`m365-mass-mail-items-accessed.kql`](m365-mass-mail-items-accessed.kql) | **Source:** [`detections/collection/m365-mass-mail-items-accessed.yml`](../../detections/collection/m365-mass-mail-items-accessed.yml)
+
+```kusto
+let Lookback = 24h;
+let Threshold = 250;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online" and ActionType == "MailItemsAccessed"
+| summarize EventCount = count(), Folders = make_set(tostring(RawEventData.Folders), 5),
+            UserAgents = make_set(UserAgent, 5)
+    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)
+| where EventCount >= Threshold
+| order by EventCount desc
+```
+
+**Tuning Notes:**
+- Raise threshold for heavy mailbox users or exclude approved corporate IP egress ranges.
 
 ### Periodic Low-Jitter Outbound Beaconing to Rare External IP
 
@@ -106,6 +305,49 @@ ConnStats
 - Exclude verified vendor CDN/telemetry ASNs and known SaaS heartbeat endpoints.
 - Use `JitterRatio < 0.25` together with low fleet prevalence (`HostCount <= 3`) to surface high-signal hits.
 
+### Potential DNS Tunneling via Abnormally Long Subdomain Queries
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `20m`
+- **Tags:** `attack.command-and-control`, `attack.exfiltration` | **Standalone:** [`dns-tunneling-high-entropy.kql`](dns-tunneling-high-entropy.kql) | **Source:** [`detections/command-and-control/dns-tunneling-high-entropy.yml`](../../detections/command-and-control/dns-tunneling-high-entropy.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where RemotePort == 53 and isnotempty(RemoteUrl)
+| extend QLen = strlen(RemoteUrl), BaseDomain = strcat_array(array_slice(split(RemoteUrl, "."), -2, -1), ".")
+| where QLen >= 60
+| summarize UniqueQueries = dcount(RemoteUrl), QueryCount = count(), MaxLen = max(QLen)
+    by DeviceName, BaseDomain, bin(Timestamp, 15m)
+| where UniqueQueries >= 15
+| order by UniqueQueries desc
+```
+
+**Tuning Notes:**
+- Exclude verified vendor telemetry domains (e.g., antivirus reputation lookup zones).
+
+### Burst of Azure Key Vault Secret Reads from Unexpected Principal
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.credential-access`, `attack.discovery` | **Standalone:** [`azure-keyvault-secret-enumeration.kql`](azure-keyvault-secret-enumeration.kql) | **Source:** [`detections/credential-access/azure-keyvault-secret-enumeration.yml`](../../detections/credential-access/azure-keyvault-secret-enumeration.yml)
+
+```kusto
+let Lookback = 24h;
+let Threshold = 20;
+AzureDiagnostics
+| where TimeGenerated > ago(Lookback)
+| where ResourceProvider == "MICROSOFT.KEYVAULT"
+| where OperationName in ("SecretList", "SecretGet", "KeyList")
+| where ResultType == "Success"
+| summarize Ops = count(), DistinctSecrets = dcount(id_s), Operations = make_set(OperationName)
+    by CallerIPAddress, identity_claim_upn_s, Resource, bin(TimeGenerated, 15m)
+| where Ops >= Threshold or DistinctSecrets >= 10
+| order by Ops desc
+```
+
+**Tuning Notes:**
+- Exclude known managed identities running from approved Azure VNet/subnet IPs.
+
 ### Endpoint Security Control or Audit Logging Tampering
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
@@ -132,6 +374,59 @@ TamperProc
 - Restrict exclusions to non-production OU/host groups or specific change-controlled automation accounts.
 - Pair with tamper-protection telemetry and separate log-cleared alerts from policy-update events.
 
+### FortiGate Firewall Policy Disabled, Deleted, or Broadened
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`fortigate-firewall-policy-disabled.kql`](fortigate-firewall-policy-disabled.kql) | **Source:** [`detections/defense-evasion/fortigate-firewall-policy-disabled.yml`](../../detections/defense-evasion/fortigate-firewall-policy-disabled.yml)
+
+```kusto
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Message has "firewall.policy"
+| where Message has_any ("Delete", "status disable", "service ALL", "dstaddr all")
+| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Cross-reference policy changes against ITSM change-ticket windows.
+
+### Suspicious PowerShell Script-Scanning Evasion Indicators
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.defense-evasion`, `attack.execution` | **Standalone:** [`windows-amsi-scriptblock-bypass.kql`](windows-amsi-scriptblock-bypass.kql) | **Source:** [`detections/defense-evasion/windows-amsi-scriptblock-bypass.yml`](../../detections/defense-evasion/windows-amsi-scriptblock-bypass.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has_any ("amsiInitFailed", "AmsiUtils", "EtwEventWrite", "ScriptBlockLogging")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude designated security testing lab hosts only.
+
+### Anomalous Active Directory Graph Enumeration Tooling
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.discovery` | **Standalone:** [`windows-bloodhound-collector-indicators.kql`](windows-bloodhound-collector-indicators.kql) | **Source:** [`detections/discovery/windows-bloodhound-collector-indicators.yml`](../../detections/discovery/windows-bloodhound-collector-indicators.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has_any ("SharpHound", "Invoke-BloodHound", "CollectionMethod", "All,GPOLocalGroup")
+   or FileName has_any ("sharphound", "bloodhound")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude active assessment hosts only during approved testing windows.
+
 ### Built-in System Utility Performing Remote URL Execution
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
@@ -155,6 +450,44 @@ DeviceProcessEvents
 **Tuning Notes:**
 - Baseline and exclude known internal PKI/update hostnames strictly for `certutil.exe` and `bitsadmin.exe`.
 - Keep alerts enabled for any external IP literal or rare newly registered domain.
+
+### MSHTA or Regsvr32 Executing Scriptlet or Temp Payload
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.execution`, `attack.defense-evasion` | **Standalone:** [`hta-scriptlet-execution.kql`](hta-scriptlet-execution.kql) | **Source:** [`detections/execution/hta-scriptlet-execution.yml`](../../detections/execution/hta-scriptlet-execution.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("mshta.exe", "regsvr32.exe")
+| where ProcessCommandLine has_any ("javascript:", "vbscript:", "scrobj.dll", "\Temp\", "\AppData\", "http://", "https://")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude documented legacy internal HTA paths strictly by signed directory.
+
+### PowerShell Remote Download and Execution Pattern
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.execution` | **Standalone:** [`powershell-download-cradle.kql`](powershell-download-cradle.kql) | **Source:** [`detections/execution/powershell-download-cradle.yml`](../../detections/execution/powershell-download-cradle.yml)
+
+```kusto
+let Lookback = 24h;
+let Dl = dynamic(["DownloadString", "DownloadData", "Net.WebClient", "Invoke-RestMethod", "Invoke-WebRequest", "Start-BitsTransfer", "irm "]);
+let Exec = dynamic(["iex", "Invoke-Expression", "FromBase64String"]);
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine has_any (Dl) and ProcessCommandLine has_any (Exec)
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine, SHA256
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude approved internal package repo URLs strictly by exact hostname.
 
 ### Suspicious Script Host Execution from Office or Browser Parent
 
@@ -214,6 +547,25 @@ DeviceProcessEvents
 - Allow-list known internal setup URLs or signed developer bootstrap scripts only by exact domain.
 - Raise priority when preceded within 2 minutes by browser activity to newly visited or rare domains.
 
+### WMIC Process Creation or Remote Execution Pattern
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.execution`, `attack.lateral-movement` | **Standalone:** [`wmic-remote-process-create.kql`](wmic-remote-process-create.kql) | **Source:** [`detections/execution/wmic-remote-process-create.yml`](../../detections/execution/wmic-remote-process-create.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName =~ "wmic.exe"
+| where (ProcessCommandLine has "process" and ProcessCommandLine has "create")
+   or ProcessCommandLine has_any ("/format:", "http://", "https://")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Allow-list authorized admin jump hosts and known signed orchestration scripts.
+
 ### Bulk Archive Creation Followed by Unapproved Transfer Utility
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `15m`
@@ -243,6 +595,28 @@ Staging
 - Exclude approved backup servers and dedicated transfer service accounts with documented destinations.
 - Enrich with firewall/proxy upload byte volume to reduce noise on single-tool hits.
 
+### Bulk SharePoint or OneDrive File Download Spike
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `20m`
+- **Tags:** `attack.exfiltration`, `attack.collection` | **Standalone:** [`sharepoint-mass-file-download.kql`](sharepoint-mass-file-download.kql) | **Source:** [`detections/exfiltration/sharepoint-mass-file-download.yml`](../../detections/exfiltration/sharepoint-mass-file-download.yml)
+
+```kusto
+let Lookback = 24h;
+let Threshold = 150;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application in ("Microsoft SharePoint Online", "Microsoft OneDrive for Business")
+| where ActionType in ("FileDownloaded", "FileSyncDownloadedFull")
+| summarize Downloads = count(), UniqueSites = dcount(tostring(RawEventData.SiteUrl)),
+            SampleFiles = make_set(tostring(RawEventData.SourceFileName), 10)
+    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)
+| where Downloads >= Threshold
+| order by Downloads desc
+```
+
+**Tuning Notes:**
+- Baseline normal hourly download counts per department and prioritize unmanaged devices or foreign IPs.
+
 ### Large Outbound Upload to External IP on Non-Standard Port
 
 - **Severity:** `high` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `20m`
@@ -271,6 +645,150 @@ CommonSecurityLog
 - Allow-list sanctioned backup servers, DR IPs, and known SFTP destinations tightly by `(srcIpAddr, destIpAddr, destPort)` tuple.
 - Consider adding a second rule covering ports `80/443` for unknown/newly seen cloud storage destinations with high upload-to-download ratio.
 
+### Azure Storage Account Modified for Public Blob Access
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `20m`
+- **Tags:** `attack.impact`, `attack.exfiltration` | **Standalone:** [`azure-storage-public-access-enabled.kql`](azure-storage-public-access-enabled.kql) | **Source:** [`detections/impact/azure-storage-public-access-enabled.yml`](../../detections/impact/azure-storage-public-access-enabled.yml)
+
+```kusto
+let Lookback = 24h;
+AzureActivity
+| where TimeGenerated > ago(Lookback)
+| where OperationNameValue =~ "Microsoft.Storage/storageAccounts/write"
+| where ActivityStatusValue == "Success"
+| extend Body = tostring(parse_json(Properties).requestbody)
+| where Body has '"allowBlobPublicAccess":true'
+| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Exclude explicitly approved public static asset storage accounts.
+
+### Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.impact` | **Standalone:** [`fortigate-outbound-ddos-syn-spike.kql`](fortigate-outbound-ddos-syn-spike.kql) | **Source:** [`detections/impact/fortigate-outbound-ddos-syn-spike.yml`](../../detections/impact/fortigate-outbound-ddos-syn-spike.yml)
+
+```kusto
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and not (ipv4_is_private(DestinationIP))
+| summarize Sessions = count(), SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2)
+    by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 5m)
+| where Sessions >= 500
+| order by Sessions desc
+```
+
+**Tuning Notes:**
+- Exclude known NAT egress appliances and authorized load-testing hosts.
+
+### Entra ID Rapid Impossible Travel Sign-In Anomaly
+
+- **Severity:** `high` | **Domain:** `identity` | **Noise:** `medium` | **SLA:** `15m`
+- **Tags:** `attack.initial-access`, `attack.credential-access` | **Standalone:** [`entra-aitm-impossible-travel.kql`](entra-aitm-impossible-travel.kql) | **Source:** [`detections/initial-access/entra-aitm-impossible-travel.yml`](../../detections/initial-access/entra-aitm-impossible-travel.yml)
+
+```kusto
+let Lookback = 24h;
+let Window = 60m;
+SigninLogs
+| where TimeGenerated > ago(Lookback)
+| where ResultType == "0"
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| where isnotempty(Country)
+| summarize Countries = make_set(Country, 10), IPs = make_set(IPAddress, 10),
+            CountryCount = dcount(Country), SignIns = count(),
+            Apps = make_set(AppDisplayName, 10)
+    by UserPrincipalName, bin(TimeGenerated, Window)
+| where CountryCount >= 2
+| order by CountryCount desc, SignIns desc
+```
+
+**Tuning Notes:**
+- Exclude known corporate VPN/SASE egress IP pools and compare ASN/User-Agent pairs.
+
+### FortiGate SSL-VPN Login Success from Unexpected Country
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.initial-access` | **Standalone:** [`fortigate-vpn-geo-anomaly.kql`](fortigate-vpn-geo-anomaly.kql) | **Source:** [`detections/initial-access/fortigate-vpn-geo-anomaly.yml`](../../detections/initial-access/fortigate-vpn-geo-anomaly.yml)
+
+```kusto
+let Lookback = 24h;
+let ApprovedCountries = dynamic(["EG", "SA", "AE", "US", "GB", "DE"]); // Customize for your org
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Activity has_any ("ssl-login-ok", "tunnel-up")
+| extend Country = tostring(AdditionalExtensions)
+| where isnotempty(SourceIP) and not (ipv4_is_private(SourceIP))
+| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Maintain an approved travel/remote-worker country allow-list updated via HR/IT.
+
+### High-Rate Failed Logins Against FortiGate Admin Interface
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.initial-access`, `attack.credential-access` | **Standalone:** [`fortigate-bruteforce-admin-portal.kql`](fortigate-bruteforce-admin-portal.kql) | **Source:** [`detections/initial-access/fortigate-bruteforce-admin-portal.yml`](../../detections/initial-access/fortigate-bruteforce-admin-portal.yml)
+
+```kusto
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Activity has "login" and Message has "failed"
+| summarize Attempts = count(), Users = make_set(DestinationUserName, 10)
+    by SourceIP, DeviceName, bin(TimeGenerated, 10m)
+| where Attempts >= 10
+| order by Attempts desc
+```
+
+**Tuning Notes:**
+- Verify management interfaces are restricted to internal admin subnets only.
+
+### Successful Entra ID Sign-In via Legacy Authentication Protocol
+
+- **Severity:** `high` | **Domain:** `identity` | **Noise:** `low` | **SLA:** `20m`
+- **Tags:** `attack.initial-access`, `attack.defense-evasion` | **Standalone:** [`entra-legacy-auth-mfa-bypass.kql`](entra-legacy-auth-mfa-bypass.kql) | **Source:** [`detections/initial-access/entra-legacy-auth-mfa-bypass.yml`](../../detections/initial-access/entra-legacy-auth-mfa-bypass.yml)
+
+```kusto
+let Lookback = 24h;
+let LegacyClients = dynamic(["IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Other clients", "Exchange ActiveSync"]);
+SigninLogs
+| where TimeGenerated > ago(Lookback)
+| where ResultType == "0"
+| where ClientAppUsed in (LegacyClients)
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| project TimeGenerated, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent, AuthenticationRequirement
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Restrict allow-lists strictly to documented service accounts and internal static egress IPs.
+
+### Internal SMB or RDP Connection Fan-Out
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `15m`
+- **Tags:** `attack.lateral-movement` | **Standalone:** [`smb-rdp-internal-fanout.kql`](smb-rdp-internal-fanout.kql) | **Source:** [`detections/lateral-movement/smb-rdp-internal-fanout.yml`](../../detections/lateral-movement/smb-rdp-internal-fanout.yml)
+
+```kusto
+let Lookback = 24h;
+let ApprovedJumpHosts = dynamic([]); // Add admin jump boxes / patch servers
+DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where DeviceName !in~ (ApprovedJumpHosts)
+| where RemotePort in (445, 3389) and RemoteIPType == "Private"
+| summarize TargetHosts = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),
+            Ports = make_set(RemotePort), Procs = make_set(InitiatingProcessFileName, 5)
+    by DeviceName, AccountName, bin(Timestamp, 15m)
+| where TargetHosts >= 8
+| order by TargetHosts desc
+```
+
+**Tuning Notes:**
+- Allow-list verified jump hosts and dedicated infrastructure monitoring servers.
+
 ### Remote Service Creation for Potential Lateral Movement
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
@@ -297,6 +815,95 @@ DeviceProcessEvents
 - Maintain a scoped allow-list of approved management/jump-host source IPs and service accounts.
 - Monitor separately for fan-out patterns (one source host reaching multiple targets rapidly).
 
+### WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `15m`
+- **Tags:** `attack.lateral-movement` | **Standalone:** [`winrm-powershell-remoting-fanout.kql`](winrm-powershell-remoting-fanout.kql) | **Source:** [`detections/lateral-movement/winrm-powershell-remoting-fanout.yml`](../../detections/lateral-movement/winrm-powershell-remoting-fanout.yml)
+
+```kusto
+let Lookback = 24h;
+let ApprovedMgmtHosts = dynamic([]); // Add Ansible/SCCM/Jump hosts
+DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where DeviceName !in~ (ApprovedMgmtHosts)
+| where RemotePort in (5985, 5986) and RemoteIPType == "Private"
+| summarize TargetCount = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),
+            Procs = make_set(InitiatingProcessFileName, 5)
+    by DeviceName, AccountName, bin(Timestamp, 15m)
+| where TargetCount >= 5
+| order by TargetCount desc
+```
+
+**Tuning Notes:**
+- Exclude verified management host IPs and service accounts strictly.
+
+### Exchange Transport Rule or External Auto-Forwarding Enabled
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.exfiltration` | **Standalone:** [`m365-external-mail-forwarding-config.kql`](m365-external-mail-forwarding-config.kql) | **Source:** [`detections/persistence/m365-external-mail-forwarding-config.yml`](../../detections/persistence/m365-external-mail-forwarding-config.yml)
+
+```kusto
+let Lookback = 24h;
+let InternalDomain = "example.com"; // Replace with your corporate domain
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online"
+| where ActionType in ("New-TransportRule", "Set-TransportRule", "Set-Mailbox")
+| extend Params = tostring(RawEventData.Parameters)
+| where Params has_any ("RedirectMessageTo", "ForwardingSmtpAddress", "BlindCopyTo")
+| where Params !contains InternalDomain
+| project Timestamp, AccountId, IPAddress, CountryCode, ActionType, Params
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude documented partner/vendor archiving domains strictly.
+
+### New Credential or Secret Added to Entra ID Application
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.credential-access` | **Standalone:** [`entra-app-secret-added.kql`](entra-app-secret-added.kql) | **Source:** [`detections/persistence/entra-app-secret-added.yml`](../../detections/persistence/entra-app-secret-added.yml)
+
+```kusto
+let Lookback = 24h;
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName has_any ("Add service principal credentials", "Certificates and secrets management")
+| where Result == "success"
+| extend Actor = tostring(InitiatedBy.user.userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         TargetApp = tostring(TargetResources[0].displayName)
+| project TimeGenerated, Actor, ActorIP, OperationName, TargetApp, ModifiedProps = tostring(TargetResources[0].modifiedProperties)
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Exclude dedicated secret-rotation automation principals tied to change tickets.
+
+### Risky OAuth Application Consent Grant in Entra ID
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.initial-access` | **Standalone:** [`entra-oauth-app-consent-grant.kql`](entra-oauth-app-consent-grant.kql) | **Source:** [`detections/persistence/entra-oauth-app-consent-grant.yml`](../../detections/persistence/entra-oauth-app-consent-grant.yml)
+
+```kusto
+let Lookback = 24h;
+let ApprovedApps = dynamic([]); // Add sanctioned enterprise app IDs
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName in ("Consent to application", "Add OAuth2PermissionGrant")
+| where Result == "success"
+| extend AppName = tostring(TargetResources[0].displayName),
+         AppId = tostring(TargetResources[0].id),
+         Actor = tostring(InitiatedBy.user.userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress)
+| where AppId !in (ApprovedApps)
+| project TimeGenerated, Actor, ActorIP, OperationName, AppName, AppId, Category
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Allow-list verified publisher app IDs reviewed by security engineering.
+
 ### Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
 
 - **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
@@ -320,6 +927,161 @@ CloudAppEvents
 **Tuning Notes:**
 - Exclude approved internal forwarding domains and verified ticketing mailboxes.
 - Prioritize rules created from anomalous IPs, new countries, or combined with suspicious sign-ins.
+
+### Unexpected Modification of Linux SSH authorized_keys
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `20m`
+- **Tags:** `attack.persistence`, `attack.lateral-movement` | **Standalone:** [`linux-ssh-authorized-keys-modified.kql`](linux-ssh-authorized-keys-modified.kql) | **Source:** [`detections/persistence/linux-ssh-authorized-keys-modified.yml`](../../detections/persistence/linux-ssh-authorized-keys-modified.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceFileEvents
+| where Timestamp > ago(Lookback)
+| where FolderPath endswith "/.ssh" and FileName == "authorized_keys"
+| project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FolderPath, FileName, ActionType
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude dedicated provisioning automation accounts running from known orchestration hosts.
+
+### WMI Event Subscription Persistence Created
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.execution` | **Standalone:** [`wmi-event-subscription-created.kql`](wmi-event-subscription-created.kql) | **Source:** [`detections/persistence/wmi-event-subscription-created.yml`](../../detections/persistence/wmi-event-subscription-created.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceEvents
+| where Timestamp > ago(Lookback)
+| where ActionType in ("WmiBindEventFilterToConsumer", "WmiCreateEventConsumer", "WmiCreateEventFilter")
+| project Timestamp, DeviceName, AccountName, ActionType, InitiatingProcessFileName, AdditionalFields
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude verified signed vendor consumer names documented in your baseline.
+
+### Azure RBAC Owner or Contributor Role Assigned at Broad Scope
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.persistence` | **Standalone:** [`azure-owner-role-assigned.kql`](azure-owner-role-assigned.kql) | **Source:** [`detections/privilege-escalation/azure-owner-role-assigned.yml`](../../detections/privilege-escalation/azure-owner-role-assigned.yml)
+
+```kusto
+let Lookback = 24h;
+AzureActivity
+| where TimeGenerated > ago(Lookback)
+| where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
+| where ActivityStatusValue == "Success"
+| extend RoleDef = tostring(parse_json(Properties).requestbody)
+| where RoleDef has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9") // Owner, User Access Admin
+| project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, SubscriptionId, RoleDef
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Exclude known CI/CD deployment service principals only for expected target subscriptions.
+
+### Potential Windows UAC Bypass Registry Modification
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.defense-evasion` | **Standalone:** [`windows-uac-bypass-registry.kql`](windows-uac-bypass-registry.kql) | **Source:** [`detections/privilege-escalation/windows-uac-bypass-registry.yml`](../../detections/privilege-escalation/windows-uac-bypass-registry.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceRegistryEvents
+| where Timestamp > ago(Lookback)
+| where RegistryKey has_any ("\Classes\ms-settings\shell\open\command", "\Classes\mscfile\shell\open\command", "\Classes\Folder\shell\open\command")
+| where ActionType == "RegistryValueSet"
+| project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Validate any custom shell handler software before suppressing.
+
+### Privileged Directory Role Assigned in Entra ID
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.persistence` | **Standalone:** [`entra-privileged-role-assignment.kql`](entra-privileged-role-assignment.kql) | **Source:** [`detections/privilege-escalation/entra-privileged-role-assignment.yml`](../../detections/privilege-escalation/entra-privileged-role-assignment.yml)
+
+```kusto
+let Lookback = 24h;
+let PrivRoles = dynamic(["Global Administrator", "Privileged Role Administrator", "Security Administrator", "Exchange Administrator", "User Administrator", "Application Administrator"]);
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName in ("Add member to role", "Add eligible member to role")
+| where Result == "success"
+| extend Actor = tostring(InitiatedBy.user.userPrincipalName),
+         TargetUser = tostring(TargetResources[0].userPrincipalName),
+         Props = tostring(TargetResources[0].modifiedProperties)
+| where Props has_any (PrivRoles)
+| project TimeGenerated, Actor, TargetUser, OperationName, Props
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Separate standing/permanent assignments (high alert) from approved time-bound PIM activations.
+
+### Suspicious Elevated Child Process Spawning Unexpected System Shell
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.execution` | **Standalone:** [`windows-token-impersonation-tool.kql`](windows-token-impersonation-tool.kql) | **Source:** [`detections/privilege-escalation/windows-token-impersonation-tool.yml`](../../detections/privilege-escalation/windows-token-impersonation-tool.yml)
+
+```kusto
+let Lookback = 24h;
+let WebParents = dynamic(["w3wp.exe", "sqlservr.exe", "tomcat.exe", "java.exe", "nginx.exe", "httpd.exe"]);
+let Shells = dynamic(["cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "nltest.exe"]);
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where InitiatingProcessFileName in~ (WebParents)
+| where FileName in~ (Shells)
+| project Timestamp, DeviceName, AccountName, ProcessIntegrityLevel, InitiatingProcessFileName, FileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude known internal admin plugins strictly by full command-line match.
+
+### Outbound HTTP Request Using Rare or Scripted User-Agent
+
+- **Severity:** `medium` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.command-and-control` | **Standalone:** [`outbound-suspicious-user-agent.kql`](outbound-suspicious-user-agent.kql) | **Source:** [`detections/command-and-control/outbound-suspicious-user-agent.yml`](../../detections/command-and-control/outbound-suspicious-user-agent.yml)
+
+```kusto
+let Lookback = 24h;
+let ScriptUAs = dynamic(["curl/", "python-requests", "Go-http-client", "Wget/", "WindowsPowerShell"]);
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where RequestClientApplication has_any (ScriptUAs)
+| where not (ipv4_is_private(DestinationIP))
+| summarize Hits = count(), Hosts = dcount(SourceIP), SampleUrls = make_set(RequestURL, 10)
+    by RequestClientApplication, DestinationHostName
+| where Hosts <= 2
+| order by Hits desc
+```
+
+**Tuning Notes:**
+- Exclude approved developer subnets or known package registry destinations.
+
+### Suspicious File Timestamp Modification via PowerShell
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `30m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`windows-timestomp-indicator.kql`](windows-timestomp-indicator.kql) | **Source:** [`detections/defense-evasion/windows-timestomp-indicator.yml`](../../detections/defense-evasion/windows-timestomp-indicator.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine has_any (".CreationTime", ".LastWriteTime", ".LastAccessTime")
+| where ProcessCommandLine has_any ("\Temp\", "\ProgramData\", "\Users\Public\", "\System32\")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude known CI/CD build runners and sanctioned backup scripts.
 
 ### Anomalous Active Directory Reconnaissance Command Burst
 
@@ -350,6 +1112,150 @@ DeviceProcessEvents
 - Exclude known read-only inventory scripts by parent script path and dedicated automation account.
 - Tune the distinct-tool threshold per environment size (stricter for standard user workstations).
 
+### Internal Host Performing Rapid Port or Host Scan
+
+- **Severity:** `medium` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.discovery` | **Standalone:** [`network-internal-port-scan-fanout.kql`](network-internal-port-scan-fanout.kql) | **Source:** [`detections/discovery/network-internal-port-scan-fanout.yml`](../../detections/discovery/network-internal-port-scan-fanout.yml)
+
+```kusto
+let Lookback = 24h;
+let ApprovedScanners = dynamic([]); // Add Nessus/Qualys/OpenVAS scanner IPs
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and SourceIP !in (ApprovedScanners)
+| where ipv4_is_private(SourceIP) and ipv4_is_private(DestinationIP)
+| summarize DistinctPorts = dcount(DestinationPort), DistinctHosts = dcount(DestinationIP), Hits = count()
+    by SourceIP, bin(TimeGenerated, 5m)
+| where DistinctPorts >= 30 or DistinctHosts >= 25
+| order by DistinctHosts desc, DistinctPorts desc
+```
+
+**Tuning Notes:**
+- Exclude documented vulnerability scanner IPs strictly.
+
+### Excessive Anonymous Sharing Links Created in SharePoint
+
+- **Severity:** `medium` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.exfiltration` | **Standalone:** [`sharepoint-anonymous-link-created.kql`](sharepoint-anonymous-link-created.kql) | **Source:** [`detections/exfiltration/sharepoint-anonymous-link-created.yml`](../../detections/exfiltration/sharepoint-anonymous-link-created.yml)
+
+```kusto
+let Lookback = 24h;
+let Threshold = 10;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application in ("Microsoft SharePoint Online", "Microsoft OneDrive for Business")
+| where ActionType == "AnonymousLinkCreated"
+| summarize LinkCount = count(), Files = make_set(tostring(RawEventData.SourceFileName), 15)
+    by AccountId, IPAddress, bin(Timestamp, 1h)
+| where LinkCount >= Threshold
+| order by LinkCount desc
+```
+
+**Tuning Notes:**
+- Exclude approved public-facing SharePoint sites while keeping strict alerts on Finance/HR/Legal sites.
+
+### Microsoft Teams External File Sharing Spike
+
+- **Severity:** `medium` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.exfiltration`, `attack.collection` | **Standalone:** [`teams-external-file-share-spike.kql`](teams-external-file-share-spike.kql) | **Source:** [`detections/exfiltration/teams-external-file-share-spike.yml`](../../detections/exfiltration/teams-external-file-share-spike.yml)
+
+```kusto
+let Lookback = 24h;
+let InternalDomain = "example.com"; // Replace with your corporate domain
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Teams" or tostring(RawEventData.SourceFileName) has "."
+| where ActionType in ("SharingSet", "AddedToSecureLink")
+| extend TargetUser = tostring(RawEventData.TargetUserOrGroupName)
+| where isnotempty(TargetUser) and TargetUser contains "@" and TargetUser !endswith InternalDomain
+| summarize ShareCount = count(), ExternalRecipients = make_set(TargetUser, 10)
+    by AccountId, bin(Timestamp, 1h)
+| where ShareCount >= 15
+| order by ShareCount desc
+```
+
+**Tuning Notes:**
+- Exclude known partner tenant domains and require DLP sensitivity-label matching where available.
+
+### Unusual Outbound DNS or ICMP Traffic Spike from Non-Server Host
+
+- **Severity:** `medium` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.exfiltration`, `attack.command-and-control` | **Standalone:** [`fortigate-dns-or-icmp-volume-spike.kql`](fortigate-dns-or-icmp-volume-spike.kql) | **Source:** [`detections/exfiltration/fortigate-dns-or-icmp-volume-spike.yml`](../../detections/exfiltration/fortigate-dns-or-icmp-volume-spike.yml)
+
+```kusto
+let Lookback = 24h;
+let ThresholdMB = 50;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet"
+| where (DestinationPort == 53 or Protocol == "ICMP") and not (ipv4_is_private(DestinationIP))
+| summarize SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2), Sessions = count()
+    by SourceIP, DestinationIP, Protocol, bin(TimeGenerated, 1h)
+| where SentMB >= ThresholdMB
+| order by SentMB desc
+```
+
+**Tuning Notes:**
+- Exclude internal DNS forwarders and network monitoring appliances.
+
+### Script or Executable Launched from User Downloads or Temp Folder
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.initial-access`, `attack.execution` | **Standalone:** [`browser-download-script-archive-exec.kql`](browser-download-script-archive-exec.kql) | **Source:** [`detections/initial-access/browser-download-script-archive-exec.yml`](../../detections/initial-access/browser-download-script-archive-exec.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FolderPath has_any ("\Downloads\", "\AppData\Local\Temp\")
+| where FileName matches regex @"(?i)\.(exe|scr|com|bat|cmd|ps1|vbs|js)$"
+| where InitiatingProcessFileName in~ ("explorer.exe", "winrar.exe", "7zfm.exe", "7z.exe", "cmd.exe", "powershell.exe")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, FolderPath, ProcessCommandLine, SHA256
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude known signed vendor installers by signer certificate and trusted hash.
+
+### Executable or Script Written to Windows Startup Folder
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `30m`
+- **Tags:** `attack.persistence` | **Standalone:** [`windows-startup-folder-drop.kql`](windows-startup-folder-drop.kql) | **Source:** [`detections/persistence/windows-startup-folder-drop.yml`](../../detections/persistence/windows-startup-folder-drop.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceFileEvents
+| where Timestamp > ago(Lookback)
+| where FolderPath has "\Start Menu\Programs\Startup\"
+| where FileName matches regex @"(?i)\.(exe|scr|lnk|vbs|js|ps1|bat|cmd|hta)$"
+| project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FileName, FolderPath, SHA256
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude trusted signed installer paths if noisy during enterprise rollouts.
+
+### New MFA Method Registered in Entra ID
+
+- **Severity:** `medium` | **Domain:** `identity` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.persistence`, `attack.credential-access` | **Standalone:** [`entra-mfa-method-registered.kql`](entra-mfa-method-registered.kql) | **Source:** [`detections/persistence/entra-mfa-method-registered.yml`](../../detections/persistence/entra-mfa-method-registered.yml)
+
+```kusto
+let Lookback = 24h;
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName has_any ("User registered security info", "Admin registered security info")
+| where Result == "success"
+| extend User = tostring(TargetResources[0].userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         Details = tostring(AdditionalDetails)
+| project TimeGenerated, User, ActorIP, OperationName, Details
+| order by TimeGenerated desc
+```
+
+**Tuning Notes:**
+- Raise severity to critical when preceded by risky sign-in, foreign IP, or impossible travel within 24 hours.
+
 ### Registry Run Key Persistence Pointing to Writable Path or Script
 
 - **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `30m`
@@ -374,6 +1280,24 @@ DeviceRegistryEvents
 **Tuning Notes:**
 - Require unsigned initiator or non-standard path before escalating per-user Run key changes.
 - Suppress known vendor updaters only when tied to expected signed executable paths.
+
+### Suspicious Linux Cron Job Referencing Temp or Download Utility
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `30m`
+- **Tags:** `attack.persistence`, `attack.execution` | **Standalone:** [`linux-cron-persistence-suspicious.kql`](linux-cron-persistence-suspicious.kql) | **Source:** [`detections/persistence/linux-cron-persistence-suspicious.yml`](../../detections/persistence/linux-cron-persistence-suspicious.yml)
+
+```kusto
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName =~ "crontab" or ProcessCommandLine has_any ("/etc/cron", "/var/spool/cron")
+| where ProcessCommandLine has_any ("curl", "wget", "/tmp/", "/dev/shm/", "base64", "python", "bash -c")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp desc
+```
+
+**Tuning Notes:**
+- Exclude approved Ansible/Chef/Puppet service accounts deploying standard jobs.
 
 ### Suspicious Scheduled Task Pointing to Script or User-Writable Path
 

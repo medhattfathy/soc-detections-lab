@@ -1,0 +1,10 @@
+-- Title    : Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+-- ID       : 7ad07379-f11e-481d-8f10-527bca80ab18
+-- Severity : high | Status: experimental | Domain: network
+-- Tags     : attack.impact
+-- Source   : detections/impact/fortigate-outbound-ddos-syn-spike.yml
+phEventCategory = 3
+  AND reptVendor = "Fortinet"
+  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)
+GROUP BY srcIpAddr, destIpAddr, destPort
+CONDITION: COUNT(*) >= 500 WITHIN 5 MINUTE

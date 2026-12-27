@@ -1,0 +1,11 @@
+-- Title    : Suspicious File Timestamp Modification via PowerShell
+-- ID       : 2c9f1a12-6a7f-4528-9fd7-b292a3e724e3
+-- Severity : medium | Status: experimental | Domain: endpoint
+-- Tags     : attack.defense-evasion
+-- Source   : detections/defense-evasion/windows-timestomp-indicator.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND (cmdLine CONTAIN ".CreationTime" OR cmdLine CONTAIN ".LastWriteTime")
+  AND (cmdLine CONTAIN "\Temp\" OR cmdLine CONTAIN "\ProgramData\" OR cmdLine CONTAIN "\System32\")
+GROUP BY hostName, user, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

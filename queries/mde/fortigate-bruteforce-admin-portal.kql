@@ -1,0 +1,13 @@
+// Title    : High-Rate Failed Logins Against FortiGate Admin Interface
+// ID       : 8c4bcb1b-61b1-4c8b-a7fa-9a828fdad314
+// Severity : high | Status: test | Domain: network
+// Tags     : attack.initial-access, attack.credential-access
+// Source   : detections/initial-access/fortigate-bruteforce-admin-portal.yml
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Activity has "login" and Message has "failed"
+| summarize Attempts = count(), Users = make_set(DestinationUserName, 10)
+    by SourceIP, DeviceName, bin(TimeGenerated, 10m)
+| where Attempts >= 10
+| order by Attempts desc

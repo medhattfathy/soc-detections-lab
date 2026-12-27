@@ -1,0 +1,71 @@
+title: Windows Credential Registry Hive Export via reg.exe
+id: cc70f2a7-31a4-4d48-9723-d1b16b448e88
+status: test
+description: Detects attempts to save or export the `SAM`, `SECURITY`, or `SYSTEM` registry hives to disk, commonly used to extract offline password hashes.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: endpoint
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.credential-access
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_tool:
+    Image|endswith: \reg.exe
+  selection_cmd:
+    CommandLine|contains:
+    - ' save '
+    - ' export '
+  selection_hive:
+    CommandLine|contains:
+    - hklm\sam
+    - hklm\security
+    - hklm\system
+  condition: selection_tool and selection_cmd and selection_hive
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FileName =~ "reg.exe"
+
+    | where ProcessCommandLine has_any (" save ", " export ")
+
+    | where ProcessCommandLine has_any ("sam", "security", "system")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2 ImageFileName="*\reg.exe"
+
+    | where match(CommandLine, "(?i)\s(save|export)\s")
+
+    | where match(CommandLine, "(?i)hklm\\(sam|security|system)")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName ENDSWITH \"reg.exe\"\n  AND (cmdLine CONTAIN \" save \" OR cmdLine CONTAIN \" export \")\n  AND (cmdLine CONTAIN \"sam\" OR cmdLine CONTAIN \"security\" OR cmdLine CONTAIN \"system\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Rare approved forensic acquisition or backup scripts
+tuning_notes:
+- Suppress only with active IR/change ticket verification.
+triage_steps:
+- Check if exported hive files were archived or transferred off-host.
+- Identify initiating user and remote session origin.
+containment:
+- Isolate host immediately and rotate local admin and exposed domain credentials.
+references: []

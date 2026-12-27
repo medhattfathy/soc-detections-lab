@@ -1,0 +1,23 @@
+title: Entra ID Rapid Impossible Travel Sign-In Anomaly
+id: 5f0d499b-b47c-49f0-86bf-6962404c11c8
+status: experimental
+description: Detects successful sign-ins for the same user from two distinct countries
+  within a short interval, a frequent indicator of session token theft or AiTM phishing
+  replay.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.initial-access
+- attack.credential-access
+logsource:
+  category: authentication
+  product: azure
+detection:
+  selection:
+    ResultType: '0'
+  condition: selection
+falsepositives:
+- Corporate VPN exit node changes, mobile carrier roaming, or cloud proxy egress switching
+level: high

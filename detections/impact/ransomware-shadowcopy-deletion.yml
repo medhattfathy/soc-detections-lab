@@ -1,0 +1,40 @@
+title: Volume Shadow Copy or Backup Recovery Deletion
+id: 2feeb9ba-13a7-45e1-9d86-6a96f3a87973
+status: test
+description: Detects built-in recovery utilities deleting Volume Shadow Copies, disabling Windows Recovery, or purging backups — a classic pre-encryption ransomware signal.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: endpoint
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.impact
+- attack.defense-evasion
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - delete shadows
+    - recoveryenabled no
+    - delete catalog
+    - delete systemstatebackup
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where (FileName =~ \"vssadmin.exe\" and ProcessCommandLine has_all (\"delete\", \"shadows\"))\n   or (FileName =~ \"wbadmin.exe\" and ProcessCommandLine has \"delete\")\n   or (FileName =~ \"bcdedit.exe\" and ProcessCommandLine has_any (\"recoveryenabled no\", \"ignoreallfailures\"))\n   or (FileName =~ \"wmic.exe\" and ProcessCommandLine has_all (\"shadowcopy\", \"delete\"))\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n"
+  crowdstrike: "event_simpleName=ProcessRollup2\n| where (match(ImageFileName, \"(?i)\\\\vssadmin\\.exe$\") AND match(CommandLine, \"(?i)delete.*shadows\"))\n   OR (match(ImageFileName, \"(?i)\\\\wbadmin\\.exe$\") AND match(CommandLine, \"(?i)delete\"))\n   OR (match(ImageFileName, \"(?i)\\\\bcdedit\\.exe$\") AND match(CommandLine, \"(?i)(recoveryenabled\\s+no|ignoreallfailures)\"))\n   OR (match(ImageFileName, \"(?i)\\\\wmic\\.exe$\") AND match(CommandLine, \"(?i)shadowcopy.*delete\"))\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n"
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (\n    (procName ENDSWITH \"vssadmin.exe\" AND cmdLine CONTAIN \"delete\" AND cmdLine CONTAIN \"shadows\")\n    OR (procName ENDSWITH \"wbadmin.exe\" AND cmdLine CONTAIN \"delete\")\n    OR (procName ENDSWITH \"bcdedit.exe\" AND cmdLine CONTAIN \"recoveryenabled\")\n    OR (procName ENDSWITH \"wmic.exe\" AND cmdLine CONTAIN \"shadowcopy\" AND cmdLine CONTAIN \"delete\")\n  )\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Rare sanctioned imaging/backup rotation jobs on dedicated servers
+tuning_notes:
+- Exclude verified backup scripts only after confirming exact signed parent process.
+triage_steps:
+- Treat as potential active ransomware; immediately inspect file modification velocity and sibling hosts.
+containment:
+- Isolate host immediately, verify offline backup integrity, and trigger incident response playbook.
+references: []

@@ -1,0 +1,17 @@
+// Title    : Privileged Directory Role Assigned in Entra ID
+// ID       : 01ce7357-9f44-425e-8236-729392dc16b5
+// Severity : high | Status: test | Domain: cloud
+// Tags     : attack.privilege-escalation, attack.persistence
+// Source   : detections/privilege-escalation/entra-privileged-role-assignment.yml
+let Lookback = 24h;
+let PrivRoles = dynamic(["Global Administrator", "Privileged Role Administrator", "Security Administrator", "Exchange Administrator", "User Administrator", "Application Administrator"]);
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName in ("Add member to role", "Add eligible member to role")
+| where Result == "success"
+| extend Actor = tostring(InitiatedBy.user.userPrincipalName),
+         TargetUser = tostring(TargetResources[0].userPrincipalName),
+         Props = tostring(TargetResources[0].modifiedProperties)
+| where Props has_any (PrivRoles)
+| project TimeGenerated, Actor, TargetUser, OperationName, Props
+| order by TimeGenerated desc

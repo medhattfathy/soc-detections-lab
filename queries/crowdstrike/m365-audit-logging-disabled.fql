@@ -1,0 +1,10 @@
+// Title    : Microsoft 365 Unified or Mailbox Audit Logging Disabled
+// ID       : 9ef010ed-5dd0-45e9-82cb-1b273138165f
+// Severity : critical | Status: test | Domain: cloud
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/m365-audit-logging-disabled.yml
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation IN ("Set-AdminAuditLogConfig", "Set-Mailbox")
+| where match(Parameters, "(?i)(UnifiedAuditLogIngestionEnabled|AuditDisabled|AuditEnabled)")
+| table _time, UserId, ClientIP, Operation, Parameters
+| sort - _time

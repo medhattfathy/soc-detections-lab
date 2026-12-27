@@ -1,0 +1,22 @@
+title: Potential DNS Tunneling via Abnormally Long Subdomain Queries
+id: 8a2ffca8-6b4f-4d79-958b-5a377a8a1123
+status: experimental
+description: Detects unusually long DNS query labels combined with high unique-query
+  volume to a single base domain, indicative of covert DNS tunneling or data exfiltration.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.command-and-control
+- attack.exfiltration
+logsource:
+  category: dns
+  product: firewall
+detection:
+  selection:
+    query_length_gte: 60
+  condition: selection
+falsepositives:
+- Security DNS reputation lookups, DKIM/SPF checks, or CDN telemetry domains
+level: high

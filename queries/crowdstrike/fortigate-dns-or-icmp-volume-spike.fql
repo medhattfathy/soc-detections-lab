@@ -1,0 +1,12 @@
+// Title    : Unusual Outbound DNS or ICMP Traffic Spike from Non-Server Host
+// ID       : 58b3215e-9be4-426f-99ec-5bb6d6fb975e
+// Severity : medium | Status: experimental | Domain: network
+// Tags     : attack.exfiltration, attack.command-and-control
+// Source   : detections/exfiltration/fortigate-dns-or-icmp-volume-spike.yml
+sourcetype="fortigate:*"
+| where destPort=53 OR proto="ICMP"
+| where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+| bucket _time span=1h
+| stats sum(sentBytes) as TotalSentBytes count as Sessions by _time, srcIpAddr, destIpAddr, proto
+| where TotalSentBytes >= 52428800
+| sort - TotalSentBytes

@@ -1,0 +1,63 @@
+title: Suspicious Linux Cron Job Referencing Temp or Download Utility
+id: 9359878e-528c-4eea-88df-7effb9596646
+status: experimental
+description: Detects creation or modification of cron jobs executing binaries from temporary directories or invoking remote download commands.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: endpoint
+noise_profile: low
+response_sla: 30m
+tags:
+- attack.persistence
+- attack.execution
+data_sources:
+- file_creation
+- process_creation
+logsource:
+  category: process_creation
+  product: linux
+detection:
+  selection:
+    CommandLine|contains:
+    - crontab
+    - /etc/cron
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FileName =~ "crontab" or ProcessCommandLine has_any ("/etc/cron", "/var/spool/cron")
+
+    | where ProcessCommandLine has_any ("curl", "wget", "/tmp/", "/dev/shm/", "base64", "python", "bash -c")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2
+
+    | where match(CommandLine, "(crontab|/etc/cron|/var/spool/cron)")
+
+    | where match(CommandLine, "(curl|wget|/tmp/|/dev/shm/|base64|python|bash\s+-c)")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Linux-Auditd-EXECVE\", \"Linux-Cron-Modified\")\n  AND (cmdLine CONTAIN \"curl\" OR cmdLine CONTAIN \"wget\" OR cmdLine CONTAIN \"/tmp/\" OR cmdLine CONTAIN \"/dev/shm/\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Scheduled monitoring/maintenance scripts managed by operations teams
+tuning_notes:
+- Exclude approved Ansible/Chef/Puppet service accounts deploying standard jobs.
+triage_steps:
+- Read the full crontab entry and inspect any referenced script or URL.
+containment:
+- Disable unauthorized cron entries and investigate how the modifying user gained access.
+references: []

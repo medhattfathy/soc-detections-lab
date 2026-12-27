@@ -1,0 +1,40 @@
+title: MFA Push Fatigue Burst Followed by Sign-In Success
+id: 20322380-de16-407b-8ffa-2f48cc848bc9
+status: test
+description: Detects multiple failed or denied MFA challenges for a single account in a short window followed by a successful login, indicating possible MFA prompt bombing.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: identity
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.credential-access
+- attack.initial-access
+data_sources:
+- entra_signin
+logsource:
+  category: authentication
+  product: azure
+detection:
+  selection:
+    ResultType:
+    - '500121'
+    - '50074'
+    - '50076'
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet MfaFails = SigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType in (\"500121\", \"50074\", \"50076\")\n| summarize FailCount = count(), FailIPs = make_set(IPAddress, 5), FirstFail = min(TimeGenerated), LastFail = max(TimeGenerated)\n    by UserPrincipalName, bin(TimeGenerated, 15m)\n| where FailCount >= 5;\nlet Successes = SigninLogs\n| where TimeGenerated > ago(Lookback) and ResultType == \"0\"\n| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress, AppDisplayName;\nMfaFails\n| join kind=inner Successes on UserPrincipalName\n| where SuccessTime between (FirstFail .. (LastFail + 15m))\n| project FirstFail, LastFail, SuccessTime, UserPrincipalName, FailCount, FailIPs, SuccessIP, AppDisplayName\n| order by SuccessTime desc\n"
+  crowdstrike: "sourcetype=\"azure:signin\" OR event_simpleName=EntraSignIn\n| bucket _time span=15m\n| stats count(eval(ResultType=\"500121\" OR ResultType=\"50074\" OR ResultType=\"50076\")) as MfaFails\n        count(eval(ResultType=\"0\")) as SuccessCount\n        values(IPAddress) as IPs by _time, UserPrincipalName\n| where MfaFails >= 5 AND SuccessCount >= 1\n| sort - MfaFails\n"
+  fortisiem: "phEventCategory = 2\n  AND eventType IN (\"Azure-AD-MFA-Fail\", \"Azure-AD-SignIn-Success\")\nGROUP BY user\nCONDITION: COUNT(WHERE status=\"mfa_fail\") >= 5 AND COUNT(WHERE status=\"success\") >= 1 WITHIN 15 MINUTE\n"
+falsepositives:
+- User experiencing cellular delay or repeatedly retrying a misconfigured authenticator prompt
+tuning_notes:
+- Lower threshold to 3 denials for privileged administrator accounts.
+triage_steps:
+- Contact the user immediately to verify whether they approved the prompt intentionally.
+- Compare the source IP/ASN of denied prompts versus the successful login.
+containment:
+- Immediately revoke refresh tokens, reset password, temporarily block sign-in if unconfirmed, and switch user to phishing-resistant MFA.
+references: []

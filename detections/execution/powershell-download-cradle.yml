@@ -1,0 +1,81 @@
+title: PowerShell Remote Download and Execution Pattern
+id: 57059648-03f7-4f49-b0d1-339e2ec17604
+status: test
+description: Detects PowerShell command lines combining remote web retrieval methods with direct in-memory invocation keywords.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.execution
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_ps:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  selection_dl:
+    CommandLine|contains:
+    - DownloadString
+    - DownloadData
+    - Net.WebClient
+    - Invoke-RestMethod
+    - Invoke-WebRequest
+    - Start-BitsTransfer
+  selection_exec:
+    CommandLine|contains:
+    - IEX
+    - Invoke-Expression
+    - FromBase64String
+  condition: selection_ps and selection_dl and selection_exec
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    let Dl = dynamic(["DownloadString", "DownloadData", "Net.WebClient", "Invoke-RestMethod", "Invoke-WebRequest", "Start-BitsTransfer", "irm "]);
+
+    let Exec = dynamic(["iex", "Invoke-Expression", "FromBase64String"]);
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FileName in~ ("powershell.exe", "pwsh.exe")
+
+    | where ProcessCommandLine has_any (Dl) and ProcessCommandLine has_any (Exec)
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine, SHA256
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2
+
+    | where match(ImageFileName, "(?i)\\(powershell|pwsh)\.exe$")
+
+    | where match(CommandLine, "(?i)(DownloadString|DownloadData|Net\.WebClient|Invoke-RestMethod|Invoke-WebRequest|Start-BitsTransfer|\birm\b)")
+
+    | where match(CommandLine, "(?i)(\biex\b|Invoke-Expression|FromBase64String)")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"powershell.exe\",\"pwsh.exe\")\n  AND (cmdLine CONTAIN \"DownloadString\" OR cmdLine CONTAIN \"WebClient\" OR cmdLine CONTAIN \"Invoke-WebRequest\" OR cmdLine CONTAIN \"Invoke-RestMethod\")\n  AND (cmdLine CONTAIN \"IEX\" OR cmdLine CONTAIN \"Invoke-Expression\" OR cmdLine CONTAIN \"FromBase64String\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Developer bootstrap scripts or package manager installers run interactively
+tuning_notes:
+- Exclude approved internal package repo URLs strictly by exact hostname.
+triage_steps:
+- Extract and inspect target URLs/domains and check script-block logging for decoded content.
+- Verify parent process and user context.
+containment:
+- Isolate host if untrusted payload executed and block external URL at proxy/firewall.
+references: []

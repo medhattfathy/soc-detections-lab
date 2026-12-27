@@ -1,0 +1,16 @@
+// Title    : Internal SMB or RDP Connection Fan-Out
+// ID       : a792fc3e-8bc8-414f-9681-7e980e040772
+// Severity : high | Status: test | Domain: network
+// Tags     : attack.lateral-movement
+// Source   : detections/lateral-movement/smb-rdp-internal-fanout.yml
+let Lookback = 24h;
+let ApprovedJumpHosts = dynamic([]); // Add admin jump boxes / patch servers
+DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where DeviceName !in~ (ApprovedJumpHosts)
+| where RemotePort in (445, 3389) and RemoteIPType == "Private"
+| summarize TargetHosts = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),
+            Ports = make_set(RemotePort), Procs = make_set(InitiatingProcessFileName, 5)
+    by DeviceName, AccountName, bin(Timestamp, 15m)
+| where TargetHosts >= 8
+| order by TargetHosts desc

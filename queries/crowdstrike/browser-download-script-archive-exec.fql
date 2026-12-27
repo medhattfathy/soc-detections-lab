@@ -1,0 +1,10 @@
+// Title    : Script or Executable Launched from User Downloads or Temp Folder
+// ID       : f4427ce6-c4a5-407c-bbb9-c7a86c7f672f
+// Severity : medium | Status: experimental | Domain: endpoint
+// Tags     : attack.initial-access, attack.execution
+// Source   : detections/initial-access/browser-download-script-archive-exec.yml
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\(Downloads|AppData\\Local\\Temp)\\.+\.(exe|scr|com|bat|cmd|ps1|vbs|js)$")
+| where match(ParentBaseFileName, "(?i)^(explorer|winrar|7zfm|7z|cmd|powershell)\.exe$")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData
+| sort - _time

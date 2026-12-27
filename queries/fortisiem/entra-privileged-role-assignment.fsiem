@@ -1,0 +1,10 @@
+-- Title    : Privileged Directory Role Assigned in Entra ID
+-- ID       : 01ce7357-9f44-425e-8236-729392dc16b5
+-- Severity : high | Status: test | Domain: cloud
+-- Tags     : attack.privilege-escalation, attack.persistence
+-- Source   : detections/privilege-escalation/entra-privileged-role-assignment.yml
+phEventCategory = 4
+  AND eventType = "Azure-AD-AddMemberToRole"
+  AND (rawEventMsg CONTAIN "Global Administrator" OR rawEventMsg CONTAIN "Security Administrator" OR rawEventMsg CONTAIN "Exchange Administrator" OR rawEventMsg CONTAIN "Privileged Role Administrator")
+GROUP BY user, targetUser
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

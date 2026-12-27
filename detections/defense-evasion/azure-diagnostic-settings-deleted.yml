@@ -1,0 +1,62 @@
+title: Azure Diagnostic Setting or Activity Log Alert Deleted
+id: 9845e74e-a4e8-448b-ab30-0ae4dfaf90f9
+status: test
+description: Detects deletion or disabling of Azure diagnostic settings or log alerts, which blinds security monitoring across cloud subscriptions.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: cloud
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.defense-evasion
+data_sources:
+- azure_activity
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationNameValue:
+    - Microsoft.Insights/diagnosticSettings/delete
+    - Microsoft.Insights/activityLogAlerts/delete
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    AzureActivity
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where OperationNameValue has_any ("diagnosticSettings/delete", "activityLogAlerts/delete", "logProfiles/delete")
+
+    | where ActivityStatusValue == "Success"
+
+    | project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId = _ResourceId
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+
+    | where match(OperationNameValue, "(?i)(diagnosticSettings/delete|activityLogAlerts/delete|logProfiles/delete)")
+
+    | where ActivityStatusValue="Success"
+
+    | table _time, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Azure-DiagnosticSettings-Delete\", \"Azure-ActivityLogAlert-Delete\")\nGROUP BY user, srcIpAddr, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Approved decommissioning of legacy logging sinks during migration
+tuning_notes:
+- Require change-ticket correlation for any diagnostic deletion.
+triage_steps:
+- Check whether logging export stopped to Sentinel/SIEM.
+- Audit all recent actions by the caller IP and account.
+containment:
+- Restore diagnostic settings immediately and investigate the caller principal for compromise.
+references: []

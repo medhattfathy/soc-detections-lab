@@ -1,0 +1,9 @@
+-- Title    : High-Volume MailItemsAccessed Burst from Single IP
+-- ID       : f710959e-6acc-4ff3-96a4-4af0388ae8af
+-- Severity : high | Status: experimental | Domain: cloud
+-- Tags     : attack.collection, attack.exfiltration
+-- Source   : detections/collection/m365-mass-mail-items-accessed.yml
+phEventCategory = 4
+  AND eventType = "O365-Exchange-MailItemsAccessed"
+GROUP BY user, srcIpAddr
+CONDITION: COUNT(*) >= 250 WITHIN 60 MINUTE

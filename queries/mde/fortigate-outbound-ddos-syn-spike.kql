@@ -1,0 +1,13 @@
+// Title    : Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+// ID       : 7ad07379-f11e-481d-8f10-527bca80ab18
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.impact
+// Source   : detections/impact/fortigate-outbound-ddos-syn-spike.yml
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and not (ipv4_is_private(DestinationIP))
+| summarize Sessions = count(), SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2)
+    by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 5m)
+| where Sessions >= 500
+| order by Sessions desc

@@ -1,0 +1,9 @@
+-- Title    : Bulk SharePoint or OneDrive File Download Spike
+-- ID       : 4c99526f-cbc0-457d-95cb-a8ec67ba8aa9
+-- Severity : high | Status: experimental | Domain: cloud
+-- Tags     : attack.exfiltration, attack.collection
+-- Source   : detections/exfiltration/sharepoint-mass-file-download.yml
+phEventCategory = 4
+  AND eventType IN ("O365-SharePoint-FileDownloaded", "O365-SharePoint-FileSyncDownloadedFull")
+GROUP BY user, srcIpAddr
+CONDITION: COUNT(*) >= 150 WITHIN 60 MINUTE

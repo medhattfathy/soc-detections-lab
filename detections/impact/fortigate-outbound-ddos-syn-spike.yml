@@ -1,0 +1,47 @@
+title: Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+id: 7ad07379-f11e-481d-8f10-527bca80ab18
+status: experimental
+description: Detects an internal host generating an extreme burst of outbound sessions to one external IP in a short interval, consistent with flooding or denial-of-service abuse.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: network
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.impact
+data_sources:
+- firewall_traffic
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection:
+    session_count_gte: 500
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\" and not (ipv4_is_private(DestinationIP))\n| summarize Sessions = count(), SentMB = round(sum(tolong(SentBytes)) / 1048576.0, 2)\n    by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 5m)\n| where Sessions >= 500\n| order by Sessions desc\n"
+  crowdstrike: 'sourcetype="fortigate:*"
+
+    | where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+
+    | bucket _time span=5m
+
+    | stats count as Sessions sum(sentBytes) as SentBytes by _time, srcIpAddr, destIpAddr, destPort
+
+    | where Sessions >= 500
+
+    | sort - Sessions
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND reptVendor = \"Fortinet\"\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\nGROUP BY srcIpAddr, destIpAddr, destPort\nCONDITION: COUNT(*) >= 500 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized load testing or high-concurrency CDN/API gateway servers
+tuning_notes:
+- Exclude known NAT egress appliances and authorized load-testing hosts.
+triage_steps:
+- Verify source host role and correlate active process via EDR.
+containment:
+- Rate-limit or block outbound flood at FortiGate and isolate the source host for malware triage.
+references: []

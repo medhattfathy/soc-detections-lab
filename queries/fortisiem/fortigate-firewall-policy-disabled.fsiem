@@ -1,0 +1,10 @@
+-- Title    : FortiGate Firewall Policy Disabled, Deleted, or Broadened
+-- ID       : e7b7f078-1d2e-438f-ad87-b4c890e6c1cc
+-- Severity : high | Status: experimental | Domain: network
+-- Tags     : attack.defense-evasion
+-- Source   : detections/defense-evasion/fortigate-firewall-policy-disabled.yml
+phEventCategory = 4
+  AND reptVendor = "Fortinet"
+  AND eventType IN ("FortiGate-config-firewall-policy-delete", "FortiGate-config-firewall-policy-edit")
+GROUP BY hostName, user, srcIpAddr
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

@@ -1,0 +1,11 @@
+-- Title    : MSHTA or Regsvr32 Executing Scriptlet or Temp Payload
+-- ID       : 534efd30-7e80-4a04-a694-ed90238a1a87
+-- Severity : high | Status: experimental | Domain: endpoint
+-- Tags     : attack.execution, attack.defense-evasion
+-- Source   : detections/execution/hta-scriptlet-execution.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND procName IN ("mshta.exe","regsvr32.exe")
+  AND (cmdLine CONTAIN "javascript:" OR cmdLine CONTAIN "vbscript:" OR cmdLine CONTAIN "scrobj.dll" OR cmdLine CONTAIN "\Temp\" OR cmdLine CONTAIN "http")
+GROUP BY hostName, user, procName, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

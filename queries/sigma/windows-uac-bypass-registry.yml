@@ -1,0 +1,24 @@
+title: Potential Windows UAC Bypass Registry Modification
+id: cf200d76-f624-4529-bdd8-b14a68045aef
+status: experimental
+description: Detects registry writes to known user-writable hijack keys (e.g., `ms-settings\shell\open\command`)
+  associated with User Account Control elevation bypasses.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.privilege-escalation
+- attack.defense-evasion
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains:
+    - \Software\Classes\ms-settings\shell\open\command
+    - \Software\Classes\mscfile\shell\open\command
+  condition: selection
+falsepositives:
+- Virtually none in standard enterprise environments
+level: high

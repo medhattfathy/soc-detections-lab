@@ -1,0 +1,9 @@
+-- Title    : MFA Push Fatigue Burst Followed by Sign-In Success
+-- ID       : 20322380-de16-407b-8ffa-2f48cc848bc9
+-- Severity : critical | Status: test | Domain: identity
+-- Tags     : attack.credential-access, attack.initial-access
+-- Source   : detections/credential-access/entra-mfa-fatigue-burst.yml
+phEventCategory = 2
+  AND eventType IN ("Azure-AD-MFA-Fail", "Azure-AD-SignIn-Success")
+GROUP BY user
+CONDITION: COUNT(WHERE status="mfa_fail") >= 5 AND COUNT(WHERE status="success") >= 1 WITHIN 15 MINUTE

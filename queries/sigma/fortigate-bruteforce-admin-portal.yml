@@ -1,0 +1,23 @@
+title: High-Rate Failed Logins Against FortiGate Admin Interface
+id: 8c4bcb1b-61b1-4c8b-a7fa-9a828fdad314
+status: test
+description: Detects repeated failed administrative login attempts against FortiGate
+  management interfaces from a single source IP.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.initial-access
+- attack.credential-access
+logsource:
+  category: authentication
+  product: firewall
+detection:
+  selection:
+    action: login
+    status: failed
+  condition: selection
+falsepositives:
+- Authorized admin automation script using outdated credentials
+level: high

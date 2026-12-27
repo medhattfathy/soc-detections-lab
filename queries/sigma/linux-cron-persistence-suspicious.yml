@@ -1,0 +1,24 @@
+title: Suspicious Linux Cron Job Referencing Temp or Download Utility
+id: 9359878e-528c-4eea-88df-7effb9596646
+status: experimental
+description: Detects creation or modification of cron jobs executing binaries from
+  temporary directories or invoking remote download commands.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.execution
+logsource:
+  category: process_creation
+  product: linux
+detection:
+  selection:
+    CommandLine|contains:
+    - crontab
+    - /etc/cron
+  condition: selection
+falsepositives:
+- Scheduled monitoring/maintenance scripts managed by operations teams
+level: medium

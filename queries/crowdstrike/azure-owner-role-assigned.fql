@@ -1,0 +1,10 @@
+// Title    : Azure RBAC Owner or Contributor Role Assigned at Broad Scope
+// ID       : 3d7291de-71f7-4ffc-abfe-864cd362f868
+// Severity : high | Status: test | Domain: cloud
+// Tags     : attack.privilege-escalation, attack.persistence
+// Source   : detections/privilege-escalation/azure-owner-role-assigned.yml
+sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+| search OperationNameValue="Microsoft.Authorization/roleAssignments/write" ActivityStatusValue="Success"
+| where match(Properties, "(?i)(8e3af657-a8ff-443c-a75c-2fe8c4bcb635|18d7d88d-d35e-4fb5-a5c3-7773c20a72d9)")
+| table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup
+| sort - _time

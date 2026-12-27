@@ -1,0 +1,47 @@
+title: New MFA Method Registered in Entra ID
+id: a8081bc4-0dc5-40fa-ad46-745d5eee838e
+status: experimental
+description: Detects registration of a new MFA phone number, authenticator app, or FIDO key, highlighting post-compromise persistence when paired with anomalous sign-ins.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: identity
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.persistence
+- attack.credential-access
+data_sources:
+- entra_audit
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - User registered security info
+    - Admin registered security info
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName has_any (\"User registered security info\", \"Admin registered security info\")\n| where Result == \"success\"\n| extend User = tostring(TargetResources[0].userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress),\n         Details = tostring(AdditionalDetails)\n| project TimeGenerated, User, ActorIP, OperationName, Details\n| order by TimeGenerated desc\n"
+  crowdstrike: 'sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+
+    | where match(OperationName, "(?i)registered security info") AND Result="success"
+
+    | table _time, TargetUser, SourceIP, OperationName, ResultReason
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-UserRegisteredSecurityInfo\", \"Azure-AD-AdminRegisteredSecurityInfo\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Legitimate new-hire onboarding or employee device upgrades
+tuning_notes:
+- Raise severity to critical when preceded by risky sign-in, foreign IP, or impossible travel within 24 hours.
+triage_steps:
+- Verify whether the registration occurred from a managed corporate device and expected location.
+- Confirm the action with the user through an out-of-band channel.
+containment:
+- Remove unauthorized MFA methods, revoke all sessions, and force password reset.
+references: []

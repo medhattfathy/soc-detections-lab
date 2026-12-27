@@ -1,0 +1,10 @@
+// Title    : Windows Credential Registry Hive Export via reg.exe
+// ID       : cc70f2a7-31a4-4d48-9723-d1b16b448e88
+// Severity : critical | Status: test | Domain: endpoint
+// Tags     : attack.credential-access
+// Source   : detections/credential-access/windows-registry-hive-save.yml
+event_simpleName=ProcessRollup2 ImageFileName="*\reg.exe"
+| where match(CommandLine, "(?i)\s(save|export)\s")
+| where match(CommandLine, "(?i)hklm\\(sam|security|system)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time

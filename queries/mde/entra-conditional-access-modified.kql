@@ -1,0 +1,15 @@
+// Title    : Entra ID Conditional Access Policy Modified or Disabled
+// ID       : 3e15adf9-a7e2-4150-882a-e9d5cf433ad0
+// Severity : critical | Status: test | Domain: cloud
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/entra-conditional-access-modified.yml
+let Lookback = 24h;
+AuditLogs
+| where TimeGenerated > ago(Lookback)
+| where OperationName has_any ("conditional access policy")
+| where Result == "success"
+| extend Actor = tostring(InitiatedBy.user.userPrincipalName),
+         ActorIP = tostring(InitiatedBy.user.ipAddress),
+         PolicyName = tostring(TargetResources[0].displayName)
+| project TimeGenerated, Actor, ActorIP, OperationName, PolicyName, ModifiedProps = tostring(TargetResources[0].modifiedProperties)
+| order by TimeGenerated desc

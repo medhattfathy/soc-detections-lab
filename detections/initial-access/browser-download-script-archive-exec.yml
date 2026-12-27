@@ -1,0 +1,72 @@
+title: Script or Executable Launched from User Downloads or Temp Folder
+id: f4427ce6-c4a5-407c-bbb9-c7a86c7f672f
+status: experimental
+description: Detects direct execution of script interpreters or untrusted binaries from Downloads or extracted archive Temp paths shortly after creation.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: endpoint
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.initial-access
+- attack.execution
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \Downloads\
+    - \AppData\Local\Temp\
+    Image|endswith:
+    - .exe
+    - .scr
+    - .bat
+    - .cmd
+    - .ps1
+    - .vbs
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FolderPath has_any ("\Downloads\", "\AppData\Local\Temp\")
+
+    | where FileName matches regex @"(?i)\.(exe|scr|com|bat|cmd|ps1|vbs|js)$"
+
+    | where InitiatingProcessFileName in~ ("explorer.exe", "winrar.exe", "7zfm.exe", "7z.exe", "cmd.exe", "powershell.exe")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, FolderPath, ProcessCommandLine, SHA256
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2
+
+    | where match(ImageFileName, "(?i)\\(Downloads|AppData\\Local\\Temp)\\.+\.(exe|scr|com|bat|cmd|ps1|vbs|js)$")
+
+    | where match(ParentBaseFileName, "(?i)^(explorer|winrar|7zfm|7z|cmd|powershell)\.exe$")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (procName CONTAIN \"\\Downloads\\\" OR procName CONTAIN \"\\AppData\\Local\\Temp\\\")\n  AND parentProcName IN (\"explorer.exe\",\"winrar.exe\",\"7zfm.exe\",\"cmd.exe\",\"powershell.exe\")\nGROUP BY hostName, user, procName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Users legitimately installing downloaded software packages
+tuning_notes:
+- Exclude known signed vendor installers by signer certificate and trusted hash.
+triage_steps:
+- Check file hash reputation, Mark-of-the-Web origin URL, and digital signature.
+- Inspect outbound connections spawned by the file.
+containment:
+- Quarantine malicious binary, isolate host if executed, and block download URL.
+references: []

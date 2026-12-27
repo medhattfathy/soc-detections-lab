@@ -1,0 +1,9 @@
+// Title    : Entra ID Conditional Access Policy Modified or Disabled
+// ID       : 3e15adf9-a7e2-4150-882a-e9d5cf433ad0
+// Severity : critical | Status: test | Domain: cloud
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/entra-conditional-access-modified.yml
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| where match(OperationName, "(?i)conditional access policy") AND Result="success"
+| table _time, InitiatedByUser, SourceIP, OperationName, PolicyName
+| sort - _time

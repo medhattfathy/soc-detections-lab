@@ -1,0 +1,10 @@
+-- Title    : Active Directory Database (NTDS.dit) Extraction Activity
+-- ID       : 2ab94f5a-2672-4c30-916f-49ebaccfab06
+-- Severity : critical | Status: test | Domain: endpoint
+-- Tags     : attack.credential-access
+-- Source   : detections/credential-access/windows-ntds-shadowcopy-access.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND (cmdLine CONTAIN "ntds.dit" OR (procName ENDSWITH "ntdsutil.exe" AND cmdLine CONTAIN "ifm"))
+GROUP BY hostName, user, procName, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

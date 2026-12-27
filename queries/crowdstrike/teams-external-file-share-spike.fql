@@ -1,0 +1,12 @@
+// Title    : Microsoft Teams External File Sharing Spike
+// ID       : 53d40172-2802-4f38-b335-e7767a6fad13
+// Severity : medium | Status: experimental | Domain: cloud
+// Tags     : attack.exfiltration, attack.collection
+// Source   : detections/exfiltration/teams-external-file-share-spike.yml
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Workload="MicrosoftTeams" OR Workload="OneDrive"
+| search Operation IN ("SharingSet", "AddedToSecureLink")
+| bucket _time span=1h
+| stats count as ShareCount values(TargetUserOrGroupName) as Recipients by _time, UserId
+| where ShareCount >= 15
+| sort - ShareCount

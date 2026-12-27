@@ -1,0 +1,17 @@
+// Title    : Microsoft Teams External File Sharing Spike
+// ID       : 53d40172-2802-4f38-b335-e7767a6fad13
+// Severity : medium | Status: experimental | Domain: cloud
+// Tags     : attack.exfiltration, attack.collection
+// Source   : detections/exfiltration/teams-external-file-share-spike.yml
+let Lookback = 24h;
+let InternalDomain = "example.com"; // Replace with your corporate domain
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Teams" or tostring(RawEventData.SourceFileName) has "."
+| where ActionType in ("SharingSet", "AddedToSecureLink")
+| extend TargetUser = tostring(RawEventData.TargetUserOrGroupName)
+| where isnotempty(TargetUser) and TargetUser contains "@" and TargetUser !endswith InternalDomain
+| summarize ShareCount = count(), ExternalRecipients = make_set(TargetUser, 10)
+    by AccountId, bin(Timestamp, 1h)
+| where ShareCount >= 15
+| order by ShareCount desc

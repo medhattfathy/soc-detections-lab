@@ -1,0 +1,26 @@
+title: Suspicious PowerShell Script-Scanning Evasion Indicators
+id: 12f8647e-f7df-4a01-bbb1-a82a23099937
+status: experimental
+description: Detects PowerShell command lines referencing script-scanning or logging-bypass
+  keywords indicative of attempts to evade endpoint visibility.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.defense-evasion
+- attack.execution
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - amsiInitFailed
+    - AmsiUtils
+    - ScriptBlockLogging
+    - EtwEventWrite
+  condition: selection
+falsepositives:
+- Authorized security research or purple-team validation exercises
+level: high

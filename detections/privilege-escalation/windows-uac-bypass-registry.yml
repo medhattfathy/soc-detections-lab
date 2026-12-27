@@ -1,0 +1,60 @@
+title: Potential Windows UAC Bypass Registry Modification
+id: cf200d76-f624-4529-bdd8-b14a68045aef
+status: experimental
+description: Detects registry writes to known user-writable hijack keys (e.g., `ms-settings\shell\open\command`) associated with User Account Control elevation bypasses.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.privilege-escalation
+- attack.defense-evasion
+data_sources:
+- registry_event
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains:
+    - \Software\Classes\ms-settings\shell\open\command
+    - \Software\Classes\mscfile\shell\open\command
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceRegistryEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where RegistryKey has_any ("\Classes\ms-settings\shell\open\command", "\Classes\mscfile\shell\open\command", "\Classes\Folder\shell\open\command")
+
+    | where ActionType == "RegistryValueSet"
+
+    | project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName IN (RegGenericValueUpdate, AsepValueUpdate)
+
+    | where match(RegObjectName, "(?i)\\Classes\\(ms-settings|mscfile|Folder)\\shell\\open\\command")
+
+    | table _time, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-13\", \"Win-Security-4657\")\n  AND (regKey CONTAIN \"\\Classes\\ms-settings\\shell\\open\\command\" OR regKey CONTAIN \"\\Classes\\mscfile\\shell\\open\\command\")\nGROUP BY hostName, user, regKey\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Virtually none in standard enterprise environments
+tuning_notes:
+- Validate any custom shell handler software before suppressing.
+triage_steps:
+- Inspect the referenced executable/command in `RegistryValueData` and initiating process tree.
+containment:
+- Isolate host, revert registry key, and investigate preceding execution chain.
+references: []

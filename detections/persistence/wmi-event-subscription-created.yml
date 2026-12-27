@@ -1,0 +1,58 @@
+title: WMI Event Subscription Persistence Created
+id: 7d362642-1743-416f-89e5-f3d07a21dc32
+status: experimental
+description: Detects creation of permanent WMI event consumers or bindings, a stealthy persistence technique executing commands or scripts on system triggers.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.persistence
+- attack.execution
+data_sources:
+- wmi_event
+logsource:
+  category: wmi_event
+  product: windows
+detection:
+  selection:
+    EventType:
+    - WmiEventConsumer
+    - WmiEventBinding
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where ActionType in ("WmiBindEventFilterToConsumer", "WmiCreateEventConsumer", "WmiCreateEventFilter")
+
+    | project Timestamp, DeviceName, AccountName, ActionType, InitiatingProcessFileName, AdditionalFields
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName IN (WmiCreatePipe, WmiConsumerRegistered, ProcessRollup2)
+
+    | where event_simpleName="WmiConsumerRegistered" OR match(CommandLine, "(?i)(__EventFilter|CommandLineEventConsumer|ActiveScriptEventConsumer)")
+
+    | table _time, ComputerName, UserName, event_simpleName, CommandLine, ConsumerName
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-19\", \"Win-Sysmon-20\", \"Win-Sysmon-21\")\nGROUP BY hostName, user, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Rare enterprise management tools (e.g., SCCM/monitoring agents) using WMI subscriptions
+tuning_notes:
+- Exclude verified signed vendor consumer names documented in your baseline.
+triage_steps:
+- Inspect filter query, trigger frequency, and exact script/command bound to the consumer.
+containment:
+- Remove malicious filter/consumer/binding entries and hunt fleet-wide for matching consumer names.
+references: []

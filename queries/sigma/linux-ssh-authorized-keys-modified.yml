@@ -1,0 +1,22 @@
+title: Unexpected Modification of Linux SSH authorized_keys
+id: 895bd336-24a5-4ff9-b8e5-ecd9e8138128
+status: experimental
+description: Detects writes or appends to SSH `authorized_keys` files outside approved
+  configuration management workflows.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.lateral-movement
+logsource:
+  category: file_event
+  product: linux
+detection:
+  selection:
+    TargetFilename|endswith: /.ssh/authorized_keys
+  condition: selection
+falsepositives:
+- Automated user provisioning or DevOps key rotation via Ansible/Terraform
+level: high

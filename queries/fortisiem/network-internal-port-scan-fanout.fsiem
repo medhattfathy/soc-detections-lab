@@ -1,0 +1,10 @@
+-- Title    : Internal Host Performing Rapid Port or Host Scan
+-- ID       : 19e1074e-0c68-45c0-9e79-24582cf60bb6
+-- Severity : medium | Status: experimental | Domain: network
+-- Tags     : attack.discovery
+-- Source   : detections/discovery/network-internal-port-scan-fanout.yml
+phEventCategory = 3
+  AND srcIpAddr IN (PRIVATE_IP_RANGES)
+  AND destIpAddr IN (PRIVATE_IP_RANGES)
+GROUP BY srcIpAddr
+CONDITION: DISTINCT(destPort) >= 30 OR DISTINCT(destIpAddr) >= 25 WITHIN 5 MINUTE

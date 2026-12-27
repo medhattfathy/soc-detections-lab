@@ -1,0 +1,13 @@
+// Title    : Suspicious File Timestamp Modification via PowerShell
+// ID       : 2c9f1a12-6a7f-4528-9fd7-b292a3e724e3
+// Severity : medium | Status: experimental | Domain: endpoint
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/windows-timestomp-indicator.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine has_any (".CreationTime", ".LastWriteTime", ".LastAccessTime")
+| where ProcessCommandLine has_any ("\Temp\", "\ProgramData\", "\Users\Public\", "\System32\")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp desc

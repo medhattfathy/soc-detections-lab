@@ -1,0 +1,26 @@
+title: Microsoft 365 Unified or Mailbox Audit Logging Disabled
+id: 9ef010ed-5dd0-45e9-82cb-1b273138165f
+status: test
+description: Detects administrative actions that disable tenant-wide Unified Audit
+  Logging or individual mailbox auditing to conceal malicious activity.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.defense-evasion
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation:
+    - Set-AdminAuditLogConfig
+    - Set-Mailbox
+    Parameters|contains:
+    - AuditDisabled
+    - UnifiedAuditLogIngestionEnabled
+  condition: selection
+falsepositives:
+- Rare sanctioned maintenance during tenant reconfiguration
+level: critical

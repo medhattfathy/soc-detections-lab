@@ -1,0 +1,36 @@
+title: PowerShell Remote Download and Execution Pattern
+id: 57059648-03f7-4f49-b0d1-339e2ec17604
+status: test
+description: Detects PowerShell command lines combining remote web retrieval methods
+  with direct in-memory invocation keywords.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.execution
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_ps:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  selection_dl:
+    CommandLine|contains:
+    - DownloadString
+    - DownloadData
+    - Net.WebClient
+    - Invoke-RestMethod
+    - Invoke-WebRequest
+    - Start-BitsTransfer
+  selection_exec:
+    CommandLine|contains:
+    - IEX
+    - Invoke-Expression
+    - FromBase64String
+  condition: selection_ps and selection_dl and selection_exec
+falsepositives:
+- Developer bootstrap scripts or package manager installers run interactively
+level: high

@@ -1,0 +1,31 @@
+title: Script or Executable Launched from User Downloads or Temp Folder
+id: f4427ce6-c4a5-407c-bbb9-c7a86c7f672f
+status: experimental
+description: Detects direct execution of script interpreters or untrusted binaries
+  from Downloads or extracted archive Temp paths shortly after creation.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.initial-access
+- attack.execution
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \Downloads\
+    - \AppData\Local\Temp\
+    Image|endswith:
+    - .exe
+    - .scr
+    - .bat
+    - .cmd
+    - .ps1
+    - .vbs
+  condition: selection
+falsepositives:
+- Users legitimately installing downloaded software packages
+level: medium

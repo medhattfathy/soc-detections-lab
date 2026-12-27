@@ -1,0 +1,49 @@
+title: High-Volume MailItemsAccessed Burst from Single IP
+id: f710959e-6acc-4ff3-96a4-4af0388ae8af
+status: experimental
+description: Detects an abnormal surge of Exchange mailbox read/sync events from one external IP, indicative of automated email harvesting after token or credential theft.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: medium
+response_sla: 20m
+tags:
+- attack.collection
+- attack.exfiltration
+data_sources:
+- m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation: MailItemsAccessed
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet Threshold = 250;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Exchange Online\" and ActionType == \"MailItemsAccessed\"\n| summarize EventCount = count(), Folders = make_set(tostring(RawEventData.Folders), 5),\n            UserAgents = make_set(UserAgent, 5)\n    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)\n| where EventCount >= Threshold\n| order by EventCount desc\n"
+  crowdstrike: 'sourcetype="o365:*" OR event_simpleName=Office365Audit
+
+    | search Operation="MailItemsAccessed"
+
+    | bucket _time span=1h
+
+    | stats count as EventCount values(ClientInfoString) as Clients by _time, UserId, ClientIP
+
+    | where EventCount >= 250
+
+    | sort - EventCount
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType = \"O365-Exchange-MailItemsAccessed\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 250 WITHIN 60 MINUTE\n"
+falsepositives:
+- Initial Outlook/mobile client synchronization or authorized eDiscovery exports
+tuning_notes:
+- Raise threshold for heavy mailbox users or exclude approved corporate IP egress ranges.
+triage_steps:
+- Verify whether the source IP/User-Agent matches the user's normal device.
+- Check for concurrent inbox rule creation or password changes.
+containment:
+- Revoke user sessions/tokens, reset password, and assess exposed email confidentiality.
+references: []

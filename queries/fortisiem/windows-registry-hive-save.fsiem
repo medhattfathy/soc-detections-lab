@@ -1,0 +1,12 @@
+-- Title    : Windows Credential Registry Hive Export via reg.exe
+-- ID       : cc70f2a7-31a4-4d48-9723-d1b16b448e88
+-- Severity : critical | Status: test | Domain: endpoint
+-- Tags     : attack.credential-access
+-- Source   : detections/credential-access/windows-registry-hive-save.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND procName ENDSWITH "reg.exe"
+  AND (cmdLine CONTAIN " save " OR cmdLine CONTAIN " export ")
+  AND (cmdLine CONTAIN "sam" OR cmdLine CONTAIN "security" OR cmdLine CONTAIN "system")
+GROUP BY hostName, user, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

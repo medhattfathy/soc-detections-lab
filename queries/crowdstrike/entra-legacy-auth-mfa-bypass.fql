@@ -1,0 +1,10 @@
+// Title    : Successful Entra ID Sign-In via Legacy Authentication Protocol
+// ID       : 81a13a9b-70ff-49de-a361-e7b860e9cd43
+// Severity : high | Status: test | Domain: identity
+// Tags     : attack.initial-access, attack.defense-evasion
+// Source   : detections/initial-access/entra-legacy-auth-mfa-bypass.yml
+sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+| where ResultType="0"
+| search ClientAppUsed IN ("IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Other clients", "Exchange ActiveSync")
+| table _time, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent
+| sort - _time

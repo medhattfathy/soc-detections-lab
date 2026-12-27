@@ -1,0 +1,11 @@
+// Title    : Internal Host Performing Rapid Port or Host Scan
+// ID       : 19e1074e-0c68-45c0-9e79-24582cf60bb6
+// Severity : medium | Status: experimental | Domain: network
+// Tags     : attack.discovery
+// Source   : detections/discovery/network-internal-port-scan-fanout.yml
+sourcetype="fortigate:*" OR event_simpleName=NetworkConnectIP4
+| where cidrmatch("10.0.0.0/8", srcIpAddr) OR cidrmatch("192.168.0.0/16", srcIpAddr) OR cidrmatch("172.16.0.0/12", srcIpAddr)
+| bucket _time span=5m
+| stats dc(destPort) as DistinctPorts dc(destIpAddr) as DistinctHosts count as Hits by _time, srcIpAddr
+| where DistinctPorts >= 30 OR DistinctHosts >= 25
+| sort - DistinctHosts

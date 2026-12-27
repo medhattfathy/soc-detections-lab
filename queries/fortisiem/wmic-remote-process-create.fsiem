@@ -1,0 +1,11 @@
+-- Title    : WMIC Process Creation or Remote Execution Pattern
+-- ID       : 5ca5de9a-c1ff-416c-af1a-47feba83fa4d
+-- Severity : high | Status: test | Domain: endpoint
+-- Tags     : attack.execution, attack.lateral-movement
+-- Source   : detections/execution/wmic-remote-process-create.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND procName ENDSWITH "wmic.exe"
+  AND ((cmdLine CONTAIN "process" AND cmdLine CONTAIN "create") OR cmdLine CONTAIN "/format:")
+GROUP BY hostName, user, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

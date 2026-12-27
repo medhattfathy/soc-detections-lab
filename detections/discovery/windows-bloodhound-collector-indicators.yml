@@ -1,0 +1,40 @@
+title: Anomalous Active Directory Graph Enumeration Tooling
+id: ee5f7bc2-4deb-4b11-9663-f5b6efe5faf2
+status: test
+description: Detects execution of known directory-graph collection arguments or zip outputs characteristic of automated AD privilege-path mapping.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.discovery
+data_sources:
+- process_creation
+- file_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - CollectionMethod
+    - SharpHound
+    - Invoke-BloodHound
+    - BloodHound
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where ProcessCommandLine has_any (\"SharpHound\", \"Invoke-BloodHound\", \"CollectionMethod\", \"All,GPOLocalGroup\")\n   or FileName has_any (\"sharphound\", \"bloodhound\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256\n| order by Timestamp desc\n"
+  crowdstrike: "event_simpleName=ProcessRollup2\n| where match(CommandLine, \"(?i)(SharpHound|Invoke-BloodHound|CollectionMethod|All,GPOLocalGroup)\")\n   OR match(ImageFileName, \"(?i)(sharphound|bloodhound)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n"
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (cmdLine CONTAIN \"SharpHound\" OR cmdLine CONTAIN \"Invoke-BloodHound\" OR cmdLine CONTAIN \"CollectionMethod\")\nGROUP BY hostName, user, procName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized red-team assessments or AD security posture audits
+tuning_notes:
+- Exclude active assessment hosts only during approved testing windows.
+triage_steps:
+- Confirm authorization immediately; inspect generated archive files and outbound transfers.
+containment:
+- Isolate host if unauthorized and hunt for credential-access or lateral-movement follow-on.
+references: []

@@ -1,0 +1,12 @@
+// Title    : Suspicious Linux Cron Job Referencing Temp or Download Utility
+// ID       : 9359878e-528c-4eea-88df-7effb9596646
+// Severity : medium | Status: experimental | Domain: endpoint
+// Tags     : attack.persistence, attack.execution
+// Source   : detections/persistence/linux-cron-persistence-suspicious.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName =~ "crontab" or ProcessCommandLine has_any ("/etc/cron", "/var/spool/cron")
+| where ProcessCommandLine has_any ("curl", "wget", "/tmp/", "/dev/shm/", "base64", "python", "bash -c")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine
+| order by Timestamp desc

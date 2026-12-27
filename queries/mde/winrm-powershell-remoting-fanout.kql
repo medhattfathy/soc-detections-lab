@@ -1,0 +1,16 @@
+// Title    : WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts
+// ID       : d87881e7-a049-473c-9070-350759e67e32
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.lateral-movement
+// Source   : detections/lateral-movement/winrm-powershell-remoting-fanout.yml
+let Lookback = 24h;
+let ApprovedMgmtHosts = dynamic([]); // Add Ansible/SCCM/Jump hosts
+DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where DeviceName !in~ (ApprovedMgmtHosts)
+| where RemotePort in (5985, 5986) and RemoteIPType == "Private"
+| summarize TargetCount = dcount(RemoteIP), Targets = make_set(RemoteIP, 20),
+            Procs = make_set(InitiatingProcessFileName, 5)
+    by DeviceName, AccountName, bin(Timestamp, 15m)
+| where TargetCount >= 5
+| order by TargetCount desc

@@ -1,0 +1,24 @@
+title: FortiGate Firewall Policy Disabled, Deleted, or Broadened
+id: e7b7f078-1d2e-438f-ad87-b4c890e6c1cc
+status: experimental
+description: Detects administrative modifications deleting or disabling FortiGate
+  security policies or creating permissive allow-all rules.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.defense-evasion
+logsource:
+  category: audit
+  product: firewall
+detection:
+  selection:
+    action:
+    - Delete
+    - Edit
+    cfgpath: firewall.policy
+  condition: selection
+falsepositives:
+- Planned network change requests approved during maintenance windows
+level: high

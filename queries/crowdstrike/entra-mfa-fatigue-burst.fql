@@ -1,0 +1,12 @@
+// Title    : MFA Push Fatigue Burst Followed by Sign-In Success
+// ID       : 20322380-de16-407b-8ffa-2f48cc848bc9
+// Severity : critical | Status: test | Domain: identity
+// Tags     : attack.credential-access, attack.initial-access
+// Source   : detections/credential-access/entra-mfa-fatigue-burst.yml
+sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+| bucket _time span=15m
+| stats count(eval(ResultType="500121" OR ResultType="50074" OR ResultType="50076")) as MfaFails
+        count(eval(ResultType="0")) as SuccessCount
+        values(IPAddress) as IPs by _time, UserPrincipalName
+| where MfaFails >= 5 AND SuccessCount >= 1
+| sort - MfaFails

@@ -1,0 +1,11 @@
+// Title    : Excessive Anonymous Sharing Links Created in SharePoint
+// ID       : 24a2a4ce-6aa0-4c79-bac6-3046ffeae148
+// Severity : medium | Status: experimental | Domain: cloud
+// Tags     : attack.exfiltration
+// Source   : detections/exfiltration/sharepoint-anonymous-link-created.yml
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation="AnonymousLinkCreated"
+| bucket _time span=1h
+| stats count as LinkCount values(SourceFileName) as Files by _time, UserId, ClientIP
+| where LinkCount >= 10
+| sort - LinkCount

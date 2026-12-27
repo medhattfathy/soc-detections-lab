@@ -1,0 +1,13 @@
+// Title    : Script or Executable Launched from User Downloads or Temp Folder
+// ID       : f4427ce6-c4a5-407c-bbb9-c7a86c7f672f
+// Severity : medium | Status: experimental | Domain: endpoint
+// Tags     : attack.initial-access, attack.execution
+// Source   : detections/initial-access/browser-download-script-archive-exec.yml
+let Lookback = 24h;
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FolderPath has_any ("\Downloads\", "\AppData\Local\Temp\")
+| where FileName matches regex @"(?i)\.(exe|scr|com|bat|cmd|ps1|vbs|js)$"
+| where InitiatingProcessFileName in~ ("explorer.exe", "winrar.exe", "7zfm.exe", "7z.exe", "cmd.exe", "powershell.exe")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, FolderPath, ProcessCommandLine, SHA256
+| order by Timestamp desc

@@ -1,0 +1,20 @@
+// Title    : MFA Push Fatigue Burst Followed by Sign-In Success
+// ID       : 20322380-de16-407b-8ffa-2f48cc848bc9
+// Severity : critical | Status: test | Domain: identity
+// Tags     : attack.credential-access, attack.initial-access
+// Source   : detections/credential-access/entra-mfa-fatigue-burst.yml
+let Lookback = 24h;
+let MfaFails = SigninLogs
+| where TimeGenerated > ago(Lookback)
+| where ResultType in ("500121", "50074", "50076")
+| summarize FailCount = count(), FailIPs = make_set(IPAddress, 5), FirstFail = min(TimeGenerated), LastFail = max(TimeGenerated)
+    by UserPrincipalName, bin(TimeGenerated, 15m)
+| where FailCount >= 5;
+let Successes = SigninLogs
+| where TimeGenerated > ago(Lookback) and ResultType == "0"
+| project SuccessTime = TimeGenerated, UserPrincipalName, SuccessIP = IPAddress, AppDisplayName;
+MfaFails
+| join kind=inner Successes on UserPrincipalName
+| where SuccessTime between (FirstFail .. (LastFail + 15m))
+| project FirstFail, LastFail, SuccessTime, UserPrincipalName, FailCount, FailIPs, SuccessIP, AppDisplayName
+| order by SuccessTime desc

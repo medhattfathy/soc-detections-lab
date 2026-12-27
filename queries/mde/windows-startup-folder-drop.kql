@@ -1,0 +1,12 @@
+// Title    : Executable or Script Written to Windows Startup Folder
+// ID       : a2dba8b9-6828-4bad-8cac-4afd9f819d6c
+// Severity : medium | Status: test | Domain: endpoint
+// Tags     : attack.persistence
+// Source   : detections/persistence/windows-startup-folder-drop.yml
+let Lookback = 24h;
+DeviceFileEvents
+| where Timestamp > ago(Lookback)
+| where FolderPath has "\Start Menu\Programs\Startup\"
+| where FileName matches regex @"(?i)\.(exe|scr|lnk|vbs|js|ps1|bat|cmd|hta)$"
+| project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FileName, FolderPath, SHA256
+| order by Timestamp desc

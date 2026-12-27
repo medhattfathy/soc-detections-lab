@@ -1,0 +1,61 @@
+title: Suspicious Linux Interactive Shell Redirection Pattern
+id: 0b5139fd-1917-4d97-9672-b379d55c1f08
+status: experimental
+description: Detects shell or scripting interpreter command lines containing common socket/pipe redirection patterns indicative of unauthorized remote shell sessions on Linux endpoints.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: endpoint
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.execution
+- attack.command-and-control
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: linux
+detection:
+  selection:
+    CommandLine|contains:
+    - /dev/tcp/
+    - mkfifo
+    - nc -e
+    - ncat -e
+    - 'socat '
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where ProcessCommandLine has_any ("/dev/tcp/", "mkfifo", "nc -e", "ncat -e", "bash -i")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2
+
+    | where match(CommandLine, "(/dev/tcp/|mkfifo|\bnc\s+-e|\bncat\s+-e|bash\s+-i)")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Linux-Auditd-EXECVE\", \"Syslog-Process-Create\")\n  AND (cmdLine CONTAIN \"/dev/tcp/\" OR cmdLine CONTAIN \"mkfifo\" OR cmdLine CONTAIN \"nc -e\" OR cmdLine CONTAIN \"bash -i\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized penetration testing or troubleshooting in isolated lab environments
+tuning_notes:
+- Exclude approved lab/testing subnets strictly with active engagement windows.
+triage_steps:
+- Identify the parent web/application service that spawned the shell and target destination IP.
+containment:
+- Isolate host, kill unauthorized shell sessions, and patch the initial entry service.
+references: []

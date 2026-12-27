@@ -1,0 +1,57 @@
+title: Unexpected Modification of Linux SSH authorized_keys
+id: 895bd336-24a5-4ff9-b8e5-ecd9e8138128
+status: experimental
+description: Detects writes or appends to SSH `authorized_keys` files outside approved configuration management workflows.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 20m
+tags:
+- attack.persistence
+- attack.lateral-movement
+data_sources:
+- file_creation
+- process_creation
+logsource:
+  category: file_event
+  product: linux
+detection:
+  selection:
+    TargetFilename|endswith: /.ssh/authorized_keys
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceFileEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FolderPath endswith "/.ssh" and FileName == "authorized_keys"
+
+    | project Timestamp, DeviceName, RequestAccountName, InitiatingProcessFileName, FolderPath, FileName, ActionType
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=FileWritten
+
+    | where match(TargetFileName, "/\.ssh/authorized_keys$")
+
+    | table _time, ComputerName, UserName, ContextBaseFileName, TargetFileName
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Linux-Auditd-PATH\", \"Linux-FIM-Modified\")\n  AND fileName ENDSWITH \"/.ssh/authorized_keys\"\nGROUP BY hostName, user, fileName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Automated user provisioning or DevOps key rotation via Ansible/Terraform
+tuning_notes:
+- Exclude dedicated provisioning automation accounts running from known orchestration hosts.
+triage_steps:
+- Compare newly added SSH public key fingerprint/comment against authorized inventory.
+containment:
+- Remove unauthorized public key and audit SSH login history for its usage.
+references: []

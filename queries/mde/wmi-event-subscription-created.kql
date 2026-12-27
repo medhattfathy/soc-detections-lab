@@ -1,0 +1,11 @@
+// Title    : WMI Event Subscription Persistence Created
+// ID       : 7d362642-1743-416f-89e5-f3d07a21dc32
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.persistence, attack.execution
+// Source   : detections/persistence/wmi-event-subscription-created.yml
+let Lookback = 24h;
+DeviceEvents
+| where Timestamp > ago(Lookback)
+| where ActionType in ("WmiBindEventFilterToConsumer", "WmiCreateEventConsumer", "WmiCreateEventFilter")
+| project Timestamp, DeviceName, AccountName, ActionType, InitiatingProcessFileName, AdditionalFields
+| order by Timestamp desc

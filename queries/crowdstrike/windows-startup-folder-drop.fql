@@ -1,0 +1,9 @@
+// Title    : Executable or Script Written to Windows Startup Folder
+// ID       : a2dba8b9-6828-4bad-8cac-4afd9f819d6c
+// Severity : medium | Status: test | Domain: endpoint
+// Tags     : attack.persistence
+// Source   : detections/persistence/windows-startup-folder-drop.yml
+event_simpleName=FileWritten
+| where match(TargetFileName, "(?i)\\Start Menu\\Programs\\Startup\\.+\.(exe|scr|lnk|vbs|js|ps1|bat|cmd|hta)$")
+| table _time, ComputerName, UserName, ContextBaseFileName, TargetFileName, SHA256HashData
+| sort - _time

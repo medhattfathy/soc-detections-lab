@@ -1,0 +1,48 @@
+title: Excessive Anonymous Sharing Links Created in SharePoint
+id: 24a2a4ce-6aa0-4c79-bac6-3046ffeae148
+status: experimental
+description: Detects a burst of anonymous ('Anyone with the link') sharing links created in SharePoint or OneDrive, creating potential unintentional or malicious data exposure.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: cloud
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.exfiltration
+data_sources:
+- m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation: AnonymousLinkCreated
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet Threshold = 10;\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application in (\"Microsoft SharePoint Online\", \"Microsoft OneDrive for Business\")\n| where ActionType == \"AnonymousLinkCreated\"\n| summarize LinkCount = count(), Files = make_set(tostring(RawEventData.SourceFileName), 15)\n    by AccountId, IPAddress, bin(Timestamp, 1h)\n| where LinkCount >= Threshold\n| order by LinkCount desc\n"
+  crowdstrike: 'sourcetype="o365:*" OR event_simpleName=Office365Audit
+
+    | search Operation="AnonymousLinkCreated"
+
+    | bucket _time span=1h
+
+    | stats count as LinkCount values(SourceFileName) as Files by _time, UserId, ClientIP
+
+    | where LinkCount >= 10
+
+    | sort - LinkCount
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType = \"O365-SharePoint-AnonymousLinkCreated\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 10 WITHIN 60 MINUTE\n"
+falsepositives:
+- Marketing or public relations teams distributing public press kits
+tuning_notes:
+- Exclude approved public-facing SharePoint sites while keeping strict alerts on Finance/HR/Legal sites.
+triage_steps:
+- Inspect sensitivity labels and ownership of shared files.
+- Verify business need with the user and manager.
+containment:
+- Revoke unnecessary anonymous links and tighten external sharing policy on the site.
+references: []

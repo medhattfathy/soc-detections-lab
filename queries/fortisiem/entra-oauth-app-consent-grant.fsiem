@@ -1,0 +1,10 @@
+-- Title    : Risky OAuth Application Consent Grant in Entra ID
+-- ID       : ed65886b-9486-4d7f-9268-487b53747625
+-- Severity : high | Status: test | Domain: cloud
+-- Tags     : attack.persistence, attack.initial-access
+-- Source   : detections/persistence/entra-oauth-app-consent-grant.yml
+phEventCategory = 4
+  AND eventType IN ("Azure-AD-ConsentToApplication", "Azure-AD-AddOAuth2PermissionGrant")
+  AND result = "success"
+GROUP BY user, srcIpAddr, targetAppName
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

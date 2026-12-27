@@ -1,0 +1,66 @@
+title: Azure Storage Account Modified for Public Blob Access
+id: acb8dc08-664b-4226-a600-a03d2de9c889
+status: experimental
+description: Detects changes enabling anonymous/public blob access on an Azure Storage account, increasing exposure risk for stored backups or sensitive data.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: low
+response_sla: 20m
+tags:
+- attack.impact
+- attack.exfiltration
+data_sources:
+- azure_activity
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    Properties|contains: allowBlobPublicAccess
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    AzureActivity
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where OperationNameValue =~ "Microsoft.Storage/storageAccounts/write"
+
+    | where ActivityStatusValue == "Success"
+
+    | extend Body = tostring(parse_json(Properties).requestbody)
+
+    | where Body has ''"allowBlobPublicAccess":true''
+
+    | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+
+    | search OperationNameValue="Microsoft.Storage/storageAccounts/write" ActivityStatusValue="Success"
+
+    | where match(Properties, "(?i)allowBlobPublicAccess\W+true")
+
+    | table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType = \"Azure-StorageAccount-Write\"\n  AND rawEventMsg CONTAIN \"allowBlobPublicAccess\" AND rawEventMsg CONTAIN \"true\"\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Intentionally public static-website hosting accounts approved by security
+tuning_notes:
+- Exclude explicitly approved public static asset storage accounts.
+triage_steps:
+- Inspect container contents for confidential files or backups.
+- Check access logs for external downloads while public.
+containment:
+- Disable public blob access immediately and rotate storage account access keys if exposure occurred.
+references: []

@@ -1,0 +1,15 @@
+// Title    : Outbound HTTP Request Using Rare or Scripted User-Agent
+// ID       : a30d2eb4-e968-4fc2-96f4-1fc53715324d
+// Severity : medium | Status: experimental | Domain: network
+// Tags     : attack.command-and-control
+// Source   : detections/command-and-control/outbound-suspicious-user-agent.yml
+let Lookback = 24h;
+let ScriptUAs = dynamic(["curl/", "python-requests", "Go-http-client", "Wget/", "WindowsPowerShell"]);
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where RequestClientApplication has_any (ScriptUAs)
+| where not (ipv4_is_private(DestinationIP))
+| summarize Hits = count(), Hosts = dcount(SourceIP), SampleUrls = make_set(RequestURL, 10)
+    by RequestClientApplication, DestinationHostName
+| where Hosts <= 2
+| order by Hits desc

@@ -1,0 +1,39 @@
+title: WMIC Process Creation or Remote Execution Pattern
+id: 5ca5de9a-c1ff-416c-af1a-47feba83fa4d
+status: test
+description: Detects usage of wmic.exe to spawn processes locally or remotely via `/node:` or `process call create`, frequently seen in lateral movement and script execution.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.execution
+- attack.lateral-movement
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \wmic.exe
+    CommandLine|contains:
+    - process
+    - create
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName =~ \"wmic.exe\"\n| where (ProcessCommandLine has \"process\" and ProcessCommandLine has \"create\")\n   or ProcessCommandLine has_any (\"/format:\", \"http://\", \"https://\")\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine\n| order by Timestamp desc\n"
+  crowdstrike: "event_simpleName=ProcessRollup2 ImageFileName=\"*\\wmic.exe\"\n| where (match(CommandLine, \"(?i)process\") AND match(CommandLine, \"(?i)create\"))\n   OR match(CommandLine, \"(?i)(/format:|https?://)\")\n| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine\n| sort - _time\n"
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName ENDSWITH \"wmic.exe\"\n  AND ((cmdLine CONTAIN \"process\" AND cmdLine CONTAIN \"create\") OR cmdLine CONTAIN \"/format:\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Legacy IT management scripts performing remote inventory or patching
+tuning_notes:
+- Allow-list authorized admin jump hosts and known signed orchestration scripts.
+triage_steps:
+- Identify target host (`/node:`), spawned executable, and originating user session.
+containment:
+- Block unauthorized remote execution and review both source and target endpoints.
+references: []

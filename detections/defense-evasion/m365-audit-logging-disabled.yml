@@ -1,0 +1,70 @@
+title: Microsoft 365 Unified or Mailbox Audit Logging Disabled
+id: 9ef010ed-5dd0-45e9-82cb-1b273138165f
+status: test
+description: Detects administrative actions that disable tenant-wide Unified Audit Logging or individual mailbox auditing to conceal malicious activity.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: cloud
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.defense-evasion
+data_sources:
+- m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation:
+    - Set-AdminAuditLogConfig
+    - Set-Mailbox
+    Parameters|contains:
+    - AuditDisabled
+    - UnifiedAuditLogIngestionEnabled
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    CloudAppEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where Application == "Microsoft Exchange Online"
+
+    | where ActionType in ("Set-AdminAuditLogConfig", "Set-Mailbox")
+
+    | extend Params = tostring(RawEventData.Parameters)
+
+    | where Params has_any ("UnifiedAuditLogIngestionEnabled", "AuditDisabled", "AuditEnabled")
+
+    | where Params has_any ("False", "True")
+
+    | project Timestamp, AccountDisplayName, AccountId, IPAddress, ActionType, Params
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'sourcetype="o365:*" OR event_simpleName=Office365Audit
+
+    | search Operation IN ("Set-AdminAuditLogConfig", "Set-Mailbox")
+
+    | where match(Parameters, "(?i)(UnifiedAuditLogIngestionEnabled|AuditDisabled|AuditEnabled)")
+
+    | table _time, UserId, ClientIP, Operation, Parameters
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"O365-Exchange-Set-AdminAuditLogConfig\", \"O365-Exchange-Set-Mailbox\")\n  AND (rawEventMsg CONTAIN \"UnifiedAuditLogIngestionEnabled\" OR rawEventMsg CONTAIN \"AuditDisabled\")\nGROUP BY user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Rare sanctioned maintenance during tenant reconfiguration
+tuning_notes:
+- Verify parameter value explicitly reflects disabling auditing (`False` for enabled flag / `True` for disabled flag).
+triage_steps:
+- Check who modified auditing and review all admin actions performed in the prior 2 hours.
+containment:
+- Re-enable audit logging immediately, revoke modifying admin sessions, and initiate incident response.
+references: []

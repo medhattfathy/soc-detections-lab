@@ -1,0 +1,15 @@
+// Title    : Excessive Anonymous Sharing Links Created in SharePoint
+// ID       : 24a2a4ce-6aa0-4c79-bac6-3046ffeae148
+// Severity : medium | Status: experimental | Domain: cloud
+// Tags     : attack.exfiltration
+// Source   : detections/exfiltration/sharepoint-anonymous-link-created.yml
+let Lookback = 24h;
+let Threshold = 10;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application in ("Microsoft SharePoint Online", "Microsoft OneDrive for Business")
+| where ActionType == "AnonymousLinkCreated"
+| summarize LinkCount = count(), Files = make_set(tostring(RawEventData.SourceFileName), 15)
+    by AccountId, IPAddress, bin(Timestamp, 1h)
+| where LinkCount >= Threshold
+| order by LinkCount desc

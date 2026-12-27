@@ -1,0 +1,12 @@
+// Title    : FortiGate Syslog or SIEM Logging Configuration Modified
+// ID       : 050feb0d-054b-4651-bd9c-1b5246c05c62
+// Severity : critical | Status: experimental | Domain: network
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/fortigate-syslog-config-changed.yml
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Message has_any ("log.syslogd", "log.fortianalyzer")
+| where Message has_any ("disable", "Delete", "server")
+| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Message
+| order by TimeGenerated desc

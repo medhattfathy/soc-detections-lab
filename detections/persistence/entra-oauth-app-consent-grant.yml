@@ -1,0 +1,47 @@
+title: Risky OAuth Application Consent Grant in Entra ID
+id: ed65886b-9486-4d7f-9268-487b53747625
+status: test
+description: Detects user or admin consent granted to an external OAuth application with broad delegated or application permissions, a common persistence path in cloud compromises.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.persistence
+- attack.initial-access
+data_sources:
+- entra_audit
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - Consent to application
+    - Add OAuth2PermissionGrant
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet ApprovedApps = dynamic([]); // Add sanctioned enterprise app IDs\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName in (\"Consent to application\", \"Add OAuth2PermissionGrant\")\n| where Result == \"success\"\n| extend AppName = tostring(TargetResources[0].displayName),\n         AppId = tostring(TargetResources[0].id),\n         Actor = tostring(InitiatedBy.user.userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress)\n| where AppId !in (ApprovedApps)\n| project TimeGenerated, Actor, ActorIP, OperationName, AppName, AppId, Category\n| order by TimeGenerated desc\n"
+  crowdstrike: 'sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+
+    | search OperationName IN ("Consent to application", "Add OAuth2PermissionGrant") Result="success"
+
+    | table _time, InitiatedByUser, SourceIP, OperationName, TargetAppName, TargetAppId
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-ConsentToApplication\", \"Azure-AD-AddOAuth2PermissionGrant\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr, targetAppName\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized SaaS integrations approved through IT procurement
+tuning_notes:
+- Allow-list verified publisher app IDs reviewed by security engineering.
+triage_steps:
+- Review requested OAuth scopes (especially Mail/Files/Directory access).
+- Verify publisher verification status and user sign-in history before consent.
+containment:
+- Revoke the OAuth grant/enterprise app, revoke user sessions, and audit any accessed mailbox or file data.
+references: []

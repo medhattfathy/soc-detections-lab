@@ -1,0 +1,48 @@
+title: Privileged Directory Role Assigned in Entra ID
+id: 01ce7357-9f44-425e-8236-729392dc16b5
+status: test
+description: Detects permanent or active assignment of high-privilege Entra ID directory roles (e.g., Global Administrator, Security Administrator, Exchange Administrator).
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: cloud
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.privilege-escalation
+- attack.persistence
+data_sources:
+- entra_audit
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - Add member to role
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet PrivRoles = dynamic([\"Global Administrator\", \"Privileged Role Administrator\", \"Security Administrator\", \"Exchange Administrator\", \"User Administrator\", \"Application Administrator\"]);\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName in (\"Add member to role\", \"Add eligible member to role\")\n| where Result == \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName),\n         TargetUser = tostring(TargetResources[0].userPrincipalName),\n         Props = tostring(TargetResources[0].modifiedProperties)\n| where Props has_any (PrivRoles)\n| project TimeGenerated, Actor, TargetUser, OperationName, Props\n| order by TimeGenerated desc\n"
+  crowdstrike: 'sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+
+    | where match(OperationName, "(?i)Add (eligible )?member to role") AND Result="success"
+
+    | where match(RoleName, "(?i)(Global|Privileged Role|Security|Exchange|User|Application) Administrator")
+
+    | table _time, InitiatedByUser, TargetUser, RoleName, OperationName
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType = \"Azure-AD-AddMemberToRole\"\n  AND (rawEventMsg CONTAIN \"Global Administrator\" OR rawEventMsg CONTAIN \"Security Administrator\" OR rawEventMsg CONTAIN \"Exchange Administrator\" OR rawEventMsg CONTAIN \"Privileged Role Administrator\")\nGROUP BY user, targetUser\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized PIM elevation or documented IT role changes
+tuning_notes:
+- Separate standing/permanent assignments (high alert) from approved time-bound PIM activations.
+triage_steps:
+- Confirm an approved change ticket or PIM justification exists.
+- Check the initiating admin's recent sign-in posture and IP.
+containment:
+- Revert unauthorized role assignment immediately and audit actions performed under the elevated role.
+references: []

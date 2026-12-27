@@ -1,0 +1,14 @@
+// Title    : Successful Entra ID Sign-In via Legacy Authentication Protocol
+// ID       : 81a13a9b-70ff-49de-a361-e7b860e9cd43
+// Severity : high | Status: test | Domain: identity
+// Tags     : attack.initial-access, attack.defense-evasion
+// Source   : detections/initial-access/entra-legacy-auth-mfa-bypass.yml
+let Lookback = 24h;
+let LegacyClients = dynamic(["IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Other clients", "Exchange ActiveSync"]);
+SigninLogs
+| where TimeGenerated > ago(Lookback)
+| where ResultType == "0"
+| where ClientAppUsed in (LegacyClients)
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| project TimeGenerated, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent, AuthenticationRequirement
+| order by TimeGenerated desc

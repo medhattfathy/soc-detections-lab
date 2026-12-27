@@ -1,0 +1,64 @@
+title: FortiGate SSL-VPN Login Success from Unexpected Country
+id: 3faa3527-9b90-41d5-b479-2c025395c621
+status: experimental
+description: Detects successful FortiGate SSL-VPN authentication originating from countries outside approved operational regions.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: network
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.initial-access
+data_sources:
+- vpn_auth
+- firewall_traffic
+logsource:
+  category: authentication
+  product: firewall
+detection:
+  selection:
+    action: tunnel-up
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    let ApprovedCountries = dynamic(["EG", "SA", "AE", "US", "GB", "DE"]); // Customize for your org
+
+    CommonSecurityLog
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where DeviceVendor == "Fortinet" and Activity has_any ("ssl-login-ok", "tunnel-up")
+
+    | extend Country = tostring(AdditionalExtensions)
+
+    | where isnotempty(SourceIP) and not (ipv4_is_private(SourceIP))
+
+    | project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="fortigate:*"
+
+    | search action IN ("ssl-login-ok", "tunnel-up")
+
+    | where NOT srcCountry IN ("EG", "SA", "AE", "US", "GB", "DE")
+
+    | table _time, devname, user, srcip, srcCountry, action
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 2\n  AND reptVendor = \"Fortinet\"\n  AND eventType IN (\"FortiGate-vpn-ssl-login-ok\", \"FortiGate-vpn-ssl-tunnel-up\")\n  AND srcGeoCountry NOT IN (\"Egypt\", \"Saudi Arabia\", \"United Arab Emirates\", \"United States\", \"United Kingdom\", \"Germany\")\nGROUP BY user, srcIpAddr, srcGeoCountry\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Employees traveling internationally without notifying IT/SOC
+tuning_notes:
+- Maintain an approved travel/remote-worker country allow-list updated via HR/IT.
+triage_steps:
+- Check IP ASN/VPN/proxy reputation and confirm travel with the user out-of-band.
+containment:
+- Terminate active VPN session, reset credentials, and review internal resources accessed during the session.
+references: []

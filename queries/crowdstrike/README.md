@@ -6,6 +6,22 @@ Written in classic **CrowdStrike Falcon Event Search** (SPL-style) syntax (`even
 
 ## Queries
 
+### Active Directory Database (NTDS.dit) Extraction Activity
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.credential-access` | **Standalone:** [`windows-ntds-shadowcopy-access.fql`](windows-ntds-shadowcopy-access.fql) | **Source:** [`detections/credential-access/windows-ntds-shadowcopy-access.yml`](../../detections/credential-access/windows-ntds-shadowcopy-access.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where (match(ImageFileName, "(?i)\\ntdsutil\.exe$") AND match(CommandLine, "(?i)(ifm|create\s+full|ntds)"))
+   OR match(CommandLine, "(?i)ntds\.dit")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude verified AD backup service accounts only on approved backup schedules.
+
 ### Anomalous Access or Dumping Activity Targeting LSASS
 
 - **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
@@ -23,6 +39,136 @@ Written in classic **CrowdStrike Falcon Event Search** (SPL-style) syntax (`even
 **Tuning Notes:**
 - Validate vendor-signed EDR and OS exclusions by signer certificate and canonical path, not filename alone.
 - Require change-ticket verification before suppressing any manual dump activity.
+
+### MFA Push Fatigue Burst Followed by Sign-In Success
+
+- **Severity:** `critical` | **Domain:** `identity` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.credential-access`, `attack.initial-access` | **Standalone:** [`entra-mfa-fatigue-burst.fql`](entra-mfa-fatigue-burst.fql) | **Source:** [`detections/credential-access/entra-mfa-fatigue-burst.yml`](../../detections/credential-access/entra-mfa-fatigue-burst.yml)
+
+```text
+sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+| bucket _time span=15m
+| stats count(eval(ResultType="500121" OR ResultType="50074" OR ResultType="50076")) as MfaFails
+        count(eval(ResultType="0")) as SuccessCount
+        values(IPAddress) as IPs by _time, UserPrincipalName
+| where MfaFails >= 5 AND SuccessCount >= 1
+| sort - MfaFails
+```
+
+**Tuning Notes:**
+- Lower threshold to 3 denials for privileged administrator accounts.
+
+### Windows Credential Registry Hive Export via reg.exe
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.credential-access` | **Standalone:** [`windows-registry-hive-save.fql`](windows-registry-hive-save.fql) | **Source:** [`detections/credential-access/windows-registry-hive-save.yml`](../../detections/credential-access/windows-registry-hive-save.yml)
+
+```text
+event_simpleName=ProcessRollup2 ImageFileName="*\reg.exe"
+| where match(CommandLine, "(?i)\s(save|export)\s")
+| where match(CommandLine, "(?i)hklm\\(sam|security|system)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Suppress only with active IR/change ticket verification.
+
+### Azure Diagnostic Setting or Activity Log Alert Deleted
+
+- **Severity:** `critical` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`azure-diagnostic-settings-deleted.fql`](azure-diagnostic-settings-deleted.fql) | **Source:** [`detections/defense-evasion/azure-diagnostic-settings-deleted.yml`](../../detections/defense-evasion/azure-diagnostic-settings-deleted.yml)
+
+```text
+sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+| where match(OperationNameValue, "(?i)(diagnosticSettings/delete|activityLogAlerts/delete|logProfiles/delete)")
+| where ActivityStatusValue="Success"
+| table _time, Caller, CallerIpAddress, OperationNameValue, SubscriptionId, ResourceId
+| sort - _time
+```
+
+**Tuning Notes:**
+- Require change-ticket correlation for any diagnostic deletion.
+
+### Entra ID Conditional Access Policy Modified or Disabled
+
+- **Severity:** `critical` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`entra-conditional-access-modified.fql`](entra-conditional-access-modified.fql) | **Source:** [`detections/defense-evasion/entra-conditional-access-modified.yml`](../../detections/defense-evasion/entra-conditional-access-modified.yml)
+
+```text
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| where match(OperationName, "(?i)conditional access policy") AND Result="success"
+| table _time, InitiatedByUser, SourceIP, OperationName, PolicyName
+| sort - _time
+```
+
+**Tuning Notes:**
+- Monitor specifically for state transitions from `enabled` to `disabled` or added exclusion groups.
+
+### FortiGate Syslog or SIEM Logging Configuration Modified
+
+- **Severity:** `critical` | **Domain:** `network` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`fortigate-syslog-config-changed.fql`](fortigate-syslog-config-changed.fql) | **Source:** [`detections/defense-evasion/fortigate-syslog-config-changed.yml`](../../detections/defense-evasion/fortigate-syslog-config-changed.yml)
+
+```text
+sourcetype="fortigate:*"
+| search subtype="system"
+| where match(cfgpath, "(?i)log\.(syslogd|fortianalyzer)")
+| table _time, devname, user, srcip, action, cfgpath, msg
+| sort - _time
+```
+
+**Tuning Notes:**
+- Verify against active SIEM maintenance records.
+
+### Microsoft 365 Unified or Mailbox Audit Logging Disabled
+
+- **Severity:** `critical` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`m365-audit-logging-disabled.fql`](m365-audit-logging-disabled.fql) | **Source:** [`detections/defense-evasion/m365-audit-logging-disabled.yml`](../../detections/defense-evasion/m365-audit-logging-disabled.yml)
+
+```text
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation IN ("Set-AdminAuditLogConfig", "Set-Mailbox")
+| where match(Parameters, "(?i)(UnifiedAuditLogIngestionEnabled|AuditDisabled|AuditEnabled)")
+| table _time, UserId, ClientIP, Operation, Parameters
+| sort - _time
+```
+
+**Tuning Notes:**
+- Verify parameter value explicitly reflects disabling auditing (`False` for enabled flag / `True` for disabled flag).
+
+### Suspicious Linux Interactive Shell Redirection Pattern
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.execution`, `attack.command-and-control` | **Standalone:** [`linux-reverse-shell-pattern.fql`](linux-reverse-shell-pattern.fql) | **Source:** [`detections/execution/linux-reverse-shell-pattern.yml`](../../detections/execution/linux-reverse-shell-pattern.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(CommandLine, "(/dev/tcp/|mkfifo|\bnc\s+-e|\bncat\s+-e|bash\s+-i)")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude approved lab/testing subnets strictly with active engagement windows.
+
+### Volume Shadow Copy or Backup Recovery Deletion
+
+- **Severity:** `critical` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `10m`
+- **Tags:** `attack.impact`, `attack.defense-evasion` | **Standalone:** [`ransomware-shadowcopy-deletion.fql`](ransomware-shadowcopy-deletion.fql) | **Source:** [`detections/impact/ransomware-shadowcopy-deletion.yml`](../../detections/impact/ransomware-shadowcopy-deletion.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where (match(ImageFileName, "(?i)\\vssadmin\.exe$") AND match(CommandLine, "(?i)delete.*shadows"))
+   OR (match(ImageFileName, "(?i)\\wbadmin\.exe$") AND match(CommandLine, "(?i)delete"))
+   OR (match(ImageFileName, "(?i)\\bcdedit\.exe$") AND match(CommandLine, "(?i)(recoveryenabled\s+no|ignoreallfailures)"))
+   OR (match(ImageFileName, "(?i)\\wmic\.exe$") AND match(CommandLine, "(?i)shadowcopy.*delete"))
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude verified backup scripts only after confirming exact signed parent process.
 
 ### VPN or Identity Password Spraying Followed by Successful Sign-In
 
@@ -44,6 +190,23 @@ event_simpleName IN (UserLogonFailed, UserLogon, IdpAuthEvent)
 - Exclude verified corporate egress/NAT IP ranges only after validating MFA enforcement.
 - Lower `MinFailedUsers` threshold for privileged VPN portals or accounts without phishing-resistant MFA.
 
+### High-Volume MailItemsAccessed Burst from Single IP
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `20m`
+- **Tags:** `attack.collection`, `attack.exfiltration` | **Standalone:** [`m365-mass-mail-items-accessed.fql`](m365-mass-mail-items-accessed.fql) | **Source:** [`detections/collection/m365-mass-mail-items-accessed.yml`](../../detections/collection/m365-mass-mail-items-accessed.yml)
+
+```text
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation="MailItemsAccessed"
+| bucket _time span=1h
+| stats count as EventCount values(ClientInfoString) as Clients by _time, UserId, ClientIP
+| where EventCount >= 250
+| sort - EventCount
+```
+
+**Tuning Notes:**
+- Raise threshold for heavy mailbox users or exclude approved corporate IP egress ranges.
+
 ### Periodic Low-Jitter Outbound Beaconing to Rare External IP
 
 - **Severity:** `high` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
@@ -64,6 +227,41 @@ event_simpleName=NetworkConnectIP4
 - Exclude verified vendor CDN/telemetry ASNs and known SaaS heartbeat endpoints.
 - Use `JitterRatio < 0.25` together with low fleet prevalence (`HostCount <= 3`) to surface high-signal hits.
 
+### Potential DNS Tunneling via Abnormally Long Subdomain Queries
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `20m`
+- **Tags:** `attack.command-and-control`, `attack.exfiltration` | **Standalone:** [`dns-tunneling-high-entropy.fql`](dns-tunneling-high-entropy.fql) | **Source:** [`detections/command-and-control/dns-tunneling-high-entropy.yml`](../../detections/command-and-control/dns-tunneling-high-entropy.yml)
+
+```text
+event_simpleName=DnsRequest
+| eval QLen=len(DomainName)
+| where QLen >= 60
+| bucket _time span=15m
+| stats dc(DomainName) as UniqueQueries count as QueryCount max(QLen) as MaxLen by _time, ComputerName
+| where UniqueQueries >= 15
+| sort - UniqueQueries
+```
+
+**Tuning Notes:**
+- Exclude verified vendor telemetry domains (e.g., antivirus reputation lookup zones).
+
+### Burst of Azure Key Vault Secret Reads from Unexpected Principal
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.credential-access`, `attack.discovery` | **Standalone:** [`azure-keyvault-secret-enumeration.fql`](azure-keyvault-secret-enumeration.fql) | **Source:** [`detections/credential-access/azure-keyvault-secret-enumeration.yml`](../../detections/credential-access/azure-keyvault-secret-enumeration.yml)
+
+```text
+sourcetype="azure:keyvault" OR event_simpleName=AzureKeyVaultEvent
+| search OperationName IN ("SecretList", "SecretGet", "KeyList") ResultType="Success"
+| bucket _time span=15m
+| stats count as Ops dc(SecretName) as DistinctSecrets values(OperationName) as Operations by _time, CallerIPAddress, UserPrincipalName, VaultName
+| where Ops >= 20 OR DistinctSecrets >= 10
+| sort - Ops
+```
+
+**Tuning Notes:**
+- Exclude known managed identities running from approved Azure VNet/subnet IPs.
+
 ### Endpoint Security Control or Audit Logging Tampering
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
@@ -82,6 +280,53 @@ event_simpleName=ProcessRollup2
 - Restrict exclusions to non-production OU/host groups or specific change-controlled automation accounts.
 - Pair with tamper-protection telemetry and separate log-cleared alerts from policy-update events.
 
+### FortiGate Firewall Policy Disabled, Deleted, or Broadened
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`fortigate-firewall-policy-disabled.fql`](fortigate-firewall-policy-disabled.fql) | **Source:** [`detections/defense-evasion/fortigate-firewall-policy-disabled.yml`](../../detections/defense-evasion/fortigate-firewall-policy-disabled.yml)
+
+```text
+sourcetype="fortigate:*"
+| search subtype="system" cfgpath="firewall.policy"
+| where match(msg, "(?i)(Delete|disable|dstaddr\s+"?all"?|service\s+"?ALL"?)")
+| table _time, devname, user, srcip, action, msg
+| sort - _time
+```
+
+**Tuning Notes:**
+- Cross-reference policy changes against ITSM change-ticket windows.
+
+### Suspicious PowerShell Script-Scanning Evasion Indicators
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.defense-evasion`, `attack.execution` | **Standalone:** [`windows-amsi-scriptblock-bypass.fql`](windows-amsi-scriptblock-bypass.fql) | **Source:** [`detections/defense-evasion/windows-amsi-scriptblock-bypass.yml`](../../detections/defense-evasion/windows-amsi-scriptblock-bypass.yml)
+
+```text
+event_simpleName IN (ProcessRollup2, ScriptControlScanTelemetry)
+| where match(CommandLine, "(?i)(amsiInitFailed|AmsiUtils|EtwEventWrite|ScriptBlockLogging)")
+| table _time, ComputerName, UserName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude designated security testing lab hosts only.
+
+### Anomalous Active Directory Graph Enumeration Tooling
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.discovery` | **Standalone:** [`windows-bloodhound-collector-indicators.fql`](windows-bloodhound-collector-indicators.fql) | **Source:** [`detections/discovery/windows-bloodhound-collector-indicators.yml`](../../detections/discovery/windows-bloodhound-collector-indicators.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(CommandLine, "(?i)(SharpHound|Invoke-BloodHound|CollectionMethod|All,GPOLocalGroup)")
+   OR match(ImageFileName, "(?i)(sharphound|bloodhound)")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude active assessment hosts only during approved testing windows.
+
 ### Built-in System Utility Performing Remote URL Execution
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
@@ -99,6 +344,39 @@ event_simpleName=ProcessRollup2
 **Tuning Notes:**
 - Baseline and exclude known internal PKI/update hostnames strictly for `certutil.exe` and `bitsadmin.exe`.
 - Keep alerts enabled for any external IP literal or rare newly registered domain.
+
+### MSHTA or Regsvr32 Executing Scriptlet or Temp Payload
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.execution`, `attack.defense-evasion` | **Standalone:** [`hta-scriptlet-execution.fql`](hta-scriptlet-execution.fql) | **Source:** [`detections/execution/hta-scriptlet-execution.yml`](../../detections/execution/hta-scriptlet-execution.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\(mshta|regsvr32)\.exe$")
+| where match(CommandLine, "(?i)(javascript:|vbscript:|scrobj\.dll|\\Temp\\|\\AppData\\|https?://)")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude documented legacy internal HTA paths strictly by signed directory.
+
+### PowerShell Remote Download and Execution Pattern
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.execution` | **Standalone:** [`powershell-download-cradle.fql`](powershell-download-cradle.fql) | **Source:** [`detections/execution/powershell-download-cradle.yml`](../../detections/execution/powershell-download-cradle.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\(powershell|pwsh)\.exe$")
+| where match(CommandLine, "(?i)(DownloadString|DownloadData|Net\.WebClient|Invoke-RestMethod|Invoke-WebRequest|Start-BitsTransfer|\birm\b)")
+| where match(CommandLine, "(?i)(\biex\b|Invoke-Expression|FromBase64String)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude approved internal package repo URLs strictly by exact hostname.
 
 ### Suspicious Script Host Execution from Office or Browser Parent
 
@@ -136,6 +414,22 @@ event_simpleName=ProcessRollup2 ParentBaseFileName=explorer.exe
 - Allow-list known internal setup URLs or signed developer bootstrap scripts only by exact domain.
 - Raise priority when preceded within 2 minutes by browser activity to newly visited or rare domains.
 
+### WMIC Process Creation or Remote Execution Pattern
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.execution`, `attack.lateral-movement` | **Standalone:** [`wmic-remote-process-create.fql`](wmic-remote-process-create.fql) | **Source:** [`detections/execution/wmic-remote-process-create.yml`](../../detections/execution/wmic-remote-process-create.yml)
+
+```text
+event_simpleName=ProcessRollup2 ImageFileName="*\wmic.exe"
+| where (match(CommandLine, "(?i)process") AND match(CommandLine, "(?i)create"))
+   OR match(CommandLine, "(?i)(/format:|https?://)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Allow-list authorized admin jump hosts and known signed orchestration scripts.
+
 ### Bulk Archive Creation Followed by Unapproved Transfer Utility
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `15m`
@@ -154,6 +448,23 @@ event_simpleName=ProcessRollup2
 **Tuning Notes:**
 - Exclude approved backup servers and dedicated transfer service accounts with documented destinations.
 - Enrich with firewall/proxy upload byte volume to reduce noise on single-tool hits.
+
+### Bulk SharePoint or OneDrive File Download Spike
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `20m`
+- **Tags:** `attack.exfiltration`, `attack.collection` | **Standalone:** [`sharepoint-mass-file-download.fql`](sharepoint-mass-file-download.fql) | **Source:** [`detections/exfiltration/sharepoint-mass-file-download.yml`](../../detections/exfiltration/sharepoint-mass-file-download.yml)
+
+```text
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation IN ("FileDownloaded", "FileSyncDownloadedFull")
+| bucket _time span=1h
+| stats count as Downloads dc(SiteUrl) as UniqueSites values(SourceFileName) as SampleFiles by _time, UserId, ClientIP
+| where Downloads >= 150
+| sort - Downloads
+```
+
+**Tuning Notes:**
+- Baseline normal hourly download counts per department and prioritize unmanaged devices or foreign IPs.
 
 ### Large Outbound Upload to External IP on Non-Standard Port
 
@@ -174,6 +485,123 @@ event_simpleName=ProcessRollup2
 - Allow-list sanctioned backup servers, DR IPs, and known SFTP destinations tightly by `(srcIpAddr, destIpAddr, destPort)` tuple.
 - Consider adding a second rule covering ports `80/443` for unknown/newly seen cloud storage destinations with high upload-to-download ratio.
 
+### Azure Storage Account Modified for Public Blob Access
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `20m`
+- **Tags:** `attack.impact`, `attack.exfiltration` | **Standalone:** [`azure-storage-public-access-enabled.fql`](azure-storage-public-access-enabled.fql) | **Source:** [`detections/impact/azure-storage-public-access-enabled.yml`](../../detections/impact/azure-storage-public-access-enabled.yml)
+
+```text
+sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+| search OperationNameValue="Microsoft.Storage/storageAccounts/write" ActivityStatusValue="Success"
+| where match(Properties, "(?i)allowBlobPublicAccess\W+true")
+| table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude explicitly approved public static asset storage accounts.
+
+### Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.impact` | **Standalone:** [`fortigate-outbound-ddos-syn-spike.fql`](fortigate-outbound-ddos-syn-spike.fql) | **Source:** [`detections/impact/fortigate-outbound-ddos-syn-spike.yml`](../../detections/impact/fortigate-outbound-ddos-syn-spike.yml)
+
+```text
+sourcetype="fortigate:*"
+| where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+| bucket _time span=5m
+| stats count as Sessions sum(sentBytes) as SentBytes by _time, srcIpAddr, destIpAddr, destPort
+| where Sessions >= 500
+| sort - Sessions
+```
+
+**Tuning Notes:**
+- Exclude known NAT egress appliances and authorized load-testing hosts.
+
+### Entra ID Rapid Impossible Travel Sign-In Anomaly
+
+- **Severity:** `high` | **Domain:** `identity` | **Noise:** `medium` | **SLA:** `15m`
+- **Tags:** `attack.initial-access`, `attack.credential-access` | **Standalone:** [`entra-aitm-impossible-travel.fql`](entra-aitm-impossible-travel.fql) | **Source:** [`detections/initial-access/entra-aitm-impossible-travel.yml`](../../detections/initial-access/entra-aitm-impossible-travel.yml)
+
+```text
+sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+| where ResultType="0" AND isnotnull(Country)
+| bucket _time span=60m
+| stats dc(Country) as CountryCount values(Country) as Countries values(IPAddress) as IPs values(AppDisplayName) as Apps count as SignIns by _time, UserPrincipalName
+| where CountryCount >= 2
+| sort - CountryCount
+```
+
+**Tuning Notes:**
+- Exclude known corporate VPN/SASE egress IP pools and compare ASN/User-Agent pairs.
+
+### FortiGate SSL-VPN Login Success from Unexpected Country
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.initial-access` | **Standalone:** [`fortigate-vpn-geo-anomaly.fql`](fortigate-vpn-geo-anomaly.fql) | **Source:** [`detections/initial-access/fortigate-vpn-geo-anomaly.yml`](../../detections/initial-access/fortigate-vpn-geo-anomaly.yml)
+
+```text
+sourcetype="fortigate:*"
+| search action IN ("ssl-login-ok", "tunnel-up")
+| where NOT srcCountry IN ("EG", "SA", "AE", "US", "GB", "DE")
+| table _time, devname, user, srcip, srcCountry, action
+| sort - _time
+```
+
+**Tuning Notes:**
+- Maintain an approved travel/remote-worker country allow-list updated via HR/IT.
+
+### High-Rate Failed Logins Against FortiGate Admin Interface
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.initial-access`, `attack.credential-access` | **Standalone:** [`fortigate-bruteforce-admin-portal.fql`](fortigate-bruteforce-admin-portal.fql) | **Source:** [`detections/initial-access/fortigate-bruteforce-admin-portal.yml`](../../detections/initial-access/fortigate-bruteforce-admin-portal.yml)
+
+```text
+sourcetype="fortigate:*"
+| search subtype="system" action="login" status="failed"
+| bucket _time span=10m
+| stats count as Attempts values(user) as Users by _time, devname, srcip
+| where Attempts >= 10
+| sort - Attempts
+```
+
+**Tuning Notes:**
+- Verify management interfaces are restricted to internal admin subnets only.
+
+### Successful Entra ID Sign-In via Legacy Authentication Protocol
+
+- **Severity:** `high` | **Domain:** `identity` | **Noise:** `low` | **SLA:** `20m`
+- **Tags:** `attack.initial-access`, `attack.defense-evasion` | **Standalone:** [`entra-legacy-auth-mfa-bypass.fql`](entra-legacy-auth-mfa-bypass.fql) | **Source:** [`detections/initial-access/entra-legacy-auth-mfa-bypass.yml`](../../detections/initial-access/entra-legacy-auth-mfa-bypass.yml)
+
+```text
+sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+| where ResultType="0"
+| search ClientAppUsed IN ("IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Other clients", "Exchange ActiveSync")
+| table _time, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent
+| sort - _time
+```
+
+**Tuning Notes:**
+- Restrict allow-lists strictly to documented service accounts and internal static egress IPs.
+
+### Internal SMB or RDP Connection Fan-Out
+
+- **Severity:** `high` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `15m`
+- **Tags:** `attack.lateral-movement` | **Standalone:** [`smb-rdp-internal-fanout.fql`](smb-rdp-internal-fanout.fql) | **Source:** [`detections/lateral-movement/smb-rdp-internal-fanout.yml`](../../detections/lateral-movement/smb-rdp-internal-fanout.yml)
+
+```text
+event_simpleName=NetworkConnectIP4
+| where RemotePort IN (445, 3389)
+| where cidrmatch("10.0.0.0/8", RemoteAddressIP4) OR cidrmatch("192.168.0.0/16", RemoteAddressIP4) OR cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+| bucket _time span=15m
+| stats dc(RemoteAddressIP4) as TargetHosts values(RemotePort) as Ports values(RemoteAddressIP4) as Targets by _time, ComputerName
+| where TargetHosts >= 8
+| sort - TargetHosts
+```
+
+**Tuning Notes:**
+- Allow-list verified jump hosts and dedicated infrastructure monitoring servers.
+
 ### Remote Service Creation for Potential Lateral Movement
 
 - **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
@@ -193,6 +621,71 @@ event_simpleName=ProcessRollup2
 - Maintain a scoped allow-list of approved management/jump-host source IPs and service accounts.
 - Monitor separately for fan-out patterns (one source host reaching multiple targets rapidly).
 
+### WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `15m`
+- **Tags:** `attack.lateral-movement` | **Standalone:** [`winrm-powershell-remoting-fanout.fql`](winrm-powershell-remoting-fanout.fql) | **Source:** [`detections/lateral-movement/winrm-powershell-remoting-fanout.yml`](../../detections/lateral-movement/winrm-powershell-remoting-fanout.yml)
+
+```text
+event_simpleName=NetworkConnectIP4
+| where RemotePort IN (5985, 5986)
+| where cidrmatch("10.0.0.0/8", RemoteAddressIP4) OR cidrmatch("192.168.0.0/16", RemoteAddressIP4) OR cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+| bucket _time span=15m
+| stats dc(RemoteAddressIP4) as TargetCount values(RemoteAddressIP4) as Targets values(ContextBaseFileName) as Procs by _time, ComputerName
+| where TargetCount >= 5
+| sort - TargetCount
+```
+
+**Tuning Notes:**
+- Exclude verified management host IPs and service accounts strictly.
+
+### Exchange Transport Rule or External Auto-Forwarding Enabled
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.exfiltration` | **Standalone:** [`m365-external-mail-forwarding-config.fql`](m365-external-mail-forwarding-config.fql) | **Source:** [`detections/persistence/m365-external-mail-forwarding-config.yml`](../../detections/persistence/m365-external-mail-forwarding-config.yml)
+
+```text
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation IN ("New-TransportRule", "Set-TransportRule", "Set-Mailbox")
+| where match(Parameters, "(?i)(RedirectMessageTo|ForwardingSmtpAddress|BlindCopyTo)")
+| table _time, UserId, ClientIP, Operation, Parameters
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude documented partner/vendor archiving domains strictly.
+
+### New Credential or Secret Added to Entra ID Application
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.credential-access` | **Standalone:** [`entra-app-secret-added.fql`](entra-app-secret-added.fql) | **Source:** [`detections/persistence/entra-app-secret-added.yml`](../../detections/persistence/entra-app-secret-added.yml)
+
+```text
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| where match(OperationName, "(?i)(Add service principal credentials|Certificates and secrets management)")
+| where Result="success"
+| table _time, InitiatedByUser, SourceIP, OperationName, TargetAppName
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude dedicated secret-rotation automation principals tied to change tickets.
+
+### Risky OAuth Application Consent Grant in Entra ID
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.initial-access` | **Standalone:** [`entra-oauth-app-consent-grant.fql`](entra-oauth-app-consent-grant.fql) | **Source:** [`detections/persistence/entra-oauth-app-consent-grant.yml`](../../detections/persistence/entra-oauth-app-consent-grant.yml)
+
+```text
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| search OperationName IN ("Consent to application", "Add OAuth2PermissionGrant") Result="success"
+| table _time, InitiatedByUser, SourceIP, OperationName, TargetAppName, TargetAppId
+| sort - _time
+```
+
+**Tuning Notes:**
+- Allow-list verified publisher app IDs reviewed by security engineering.
+
 ### Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
 
 - **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
@@ -209,6 +702,133 @@ sourcetype="o365:*" OR event_simpleName IN (Office365Audit, ExchangeAdminAudit)
 **Tuning Notes:**
 - Exclude approved internal forwarding domains and verified ticketing mailboxes.
 - Prioritize rules created from anomalous IPs, new countries, or combined with suspicious sign-ins.
+
+### Unexpected Modification of Linux SSH authorized_keys
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `20m`
+- **Tags:** `attack.persistence`, `attack.lateral-movement` | **Standalone:** [`linux-ssh-authorized-keys-modified.fql`](linux-ssh-authorized-keys-modified.fql) | **Source:** [`detections/persistence/linux-ssh-authorized-keys-modified.yml`](../../detections/persistence/linux-ssh-authorized-keys-modified.yml)
+
+```text
+event_simpleName=FileWritten
+| where match(TargetFileName, "/\.ssh/authorized_keys$")
+| table _time, ComputerName, UserName, ContextBaseFileName, TargetFileName
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude dedicated provisioning automation accounts running from known orchestration hosts.
+
+### WMI Event Subscription Persistence Created
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.persistence`, `attack.execution` | **Standalone:** [`wmi-event-subscription-created.fql`](wmi-event-subscription-created.fql) | **Source:** [`detections/persistence/wmi-event-subscription-created.yml`](../../detections/persistence/wmi-event-subscription-created.yml)
+
+```text
+event_simpleName IN (WmiCreatePipe, WmiConsumerRegistered, ProcessRollup2)
+| where event_simpleName="WmiConsumerRegistered" OR match(CommandLine, "(?i)(__EventFilter|CommandLineEventConsumer|ActiveScriptEventConsumer)")
+| table _time, ComputerName, UserName, event_simpleName, CommandLine, ConsumerName
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude verified signed vendor consumer names documented in your baseline.
+
+### Azure RBAC Owner or Contributor Role Assigned at Broad Scope
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.persistence` | **Standalone:** [`azure-owner-role-assigned.fql`](azure-owner-role-assigned.fql) | **Source:** [`detections/privilege-escalation/azure-owner-role-assigned.yml`](../../detections/privilege-escalation/azure-owner-role-assigned.yml)
+
+```text
+sourcetype="azure:activity" OR event_simpleName=AzureActivityEvent
+| search OperationNameValue="Microsoft.Authorization/roleAssignments/write" ActivityStatusValue="Success"
+| where match(Properties, "(?i)(8e3af657-a8ff-443c-a75c-2fe8c4bcb635|18d7d88d-d35e-4fb5-a5c3-7773c20a72d9)")
+| table _time, Caller, CallerIpAddress, SubscriptionId, ResourceGroup
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude known CI/CD deployment service principals only for expected target subscriptions.
+
+### Potential Windows UAC Bypass Registry Modification
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.defense-evasion` | **Standalone:** [`windows-uac-bypass-registry.fql`](windows-uac-bypass-registry.fql) | **Source:** [`detections/privilege-escalation/windows-uac-bypass-registry.yml`](../../detections/privilege-escalation/windows-uac-bypass-registry.yml)
+
+```text
+event_simpleName IN (RegGenericValueUpdate, AsepValueUpdate)
+| where match(RegObjectName, "(?i)\\Classes\\(ms-settings|mscfile|Folder)\\shell\\open\\command")
+| table _time, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName
+| sort - _time
+```
+
+**Tuning Notes:**
+- Validate any custom shell handler software before suppressing.
+
+### Privileged Directory Role Assigned in Entra ID
+
+- **Severity:** `high` | **Domain:** `cloud` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.persistence` | **Standalone:** [`entra-privileged-role-assignment.fql`](entra-privileged-role-assignment.fql) | **Source:** [`detections/privilege-escalation/entra-privileged-role-assignment.yml`](../../detections/privilege-escalation/entra-privileged-role-assignment.yml)
+
+```text
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| where match(OperationName, "(?i)Add (eligible )?member to role") AND Result="success"
+| where match(RoleName, "(?i)(Global|Privileged Role|Security|Exchange|User|Application) Administrator")
+| table _time, InitiatedByUser, TargetUser, RoleName, OperationName
+| sort - _time
+```
+
+**Tuning Notes:**
+- Separate standing/permanent assignments (high alert) from approved time-bound PIM activations.
+
+### Suspicious Elevated Child Process Spawning Unexpected System Shell
+
+- **Severity:** `high` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `15m`
+- **Tags:** `attack.privilege-escalation`, `attack.execution` | **Standalone:** [`windows-token-impersonation-tool.fql`](windows-token-impersonation-tool.fql) | **Source:** [`detections/privilege-escalation/windows-token-impersonation-tool.yml`](../../detections/privilege-escalation/windows-token-impersonation-tool.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(ParentBaseFileName, "(?i)^(w3wp|sqlservr|tomcat|java|nginx|httpd)\.exe$")
+| where match(ImageFileName, "(?i)\\(cmd|powershell|pwsh|whoami|net|nltest)\.exe$")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude known internal admin plugins strictly by full command-line match.
+
+### Outbound HTTP Request Using Rare or Scripted User-Agent
+
+- **Severity:** `medium` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.command-and-control` | **Standalone:** [`outbound-suspicious-user-agent.fql`](outbound-suspicious-user-agent.fql) | **Source:** [`detections/command-and-control/outbound-suspicious-user-agent.yml`](../../detections/command-and-control/outbound-suspicious-user-agent.yml)
+
+```text
+sourcetype IN ("fortigate:*", "proxy:*")
+| where match(UserAgent, "(?i)(curl/|python-requests|Go-http-client|Wget/|WindowsPowerShell)")
+| eventstats dc(srcIpAddr) as HostCount by destHost
+| where HostCount <= 2
+| stats count as Hits values(url) as SampleUrls by srcIpAddr, destHost, UserAgent, HostCount
+| sort - Hits
+```
+
+**Tuning Notes:**
+- Exclude approved developer subnets or known package registry destinations.
+
+### Suspicious File Timestamp Modification via PowerShell
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `30m`
+- **Tags:** `attack.defense-evasion` | **Standalone:** [`windows-timestomp-indicator.fql`](windows-timestomp-indicator.fql) | **Source:** [`detections/defense-evasion/windows-timestomp-indicator.yml`](../../detections/defense-evasion/windows-timestomp-indicator.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\(powershell|pwsh)\.exe$")
+| where match(CommandLine, "(?i)\.(CreationTime|LastWriteTime|LastAccessTime)")
+| where match(CommandLine, "(?i)(\\Temp\\|\\ProgramData\\|\\Users\\Public\\|\\System32\\)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude known CI/CD build runners and sanctioned backup scripts.
 
 ### Anomalous Active Directory Reconnaissance Command Burst
 
@@ -229,6 +849,122 @@ event_simpleName=ProcessRollup2
 - Exclude known read-only inventory scripts by parent script path and dedicated automation account.
 - Tune the distinct-tool threshold per environment size (stricter for standard user workstations).
 
+### Internal Host Performing Rapid Port or Host Scan
+
+- **Severity:** `medium` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.discovery` | **Standalone:** [`network-internal-port-scan-fanout.fql`](network-internal-port-scan-fanout.fql) | **Source:** [`detections/discovery/network-internal-port-scan-fanout.yml`](../../detections/discovery/network-internal-port-scan-fanout.yml)
+
+```text
+sourcetype="fortigate:*" OR event_simpleName=NetworkConnectIP4
+| where cidrmatch("10.0.0.0/8", srcIpAddr) OR cidrmatch("192.168.0.0/16", srcIpAddr) OR cidrmatch("172.16.0.0/12", srcIpAddr)
+| bucket _time span=5m
+| stats dc(destPort) as DistinctPorts dc(destIpAddr) as DistinctHosts count as Hits by _time, srcIpAddr
+| where DistinctPorts >= 30 OR DistinctHosts >= 25
+| sort - DistinctHosts
+```
+
+**Tuning Notes:**
+- Exclude documented vulnerability scanner IPs strictly.
+
+### Excessive Anonymous Sharing Links Created in SharePoint
+
+- **Severity:** `medium` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.exfiltration` | **Standalone:** [`sharepoint-anonymous-link-created.fql`](sharepoint-anonymous-link-created.fql) | **Source:** [`detections/exfiltration/sharepoint-anonymous-link-created.yml`](../../detections/exfiltration/sharepoint-anonymous-link-created.yml)
+
+```text
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation="AnonymousLinkCreated"
+| bucket _time span=1h
+| stats count as LinkCount values(SourceFileName) as Files by _time, UserId, ClientIP
+| where LinkCount >= 10
+| sort - LinkCount
+```
+
+**Tuning Notes:**
+- Exclude approved public-facing SharePoint sites while keeping strict alerts on Finance/HR/Legal sites.
+
+### Microsoft Teams External File Sharing Spike
+
+- **Severity:** `medium` | **Domain:** `cloud` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.exfiltration`, `attack.collection` | **Standalone:** [`teams-external-file-share-spike.fql`](teams-external-file-share-spike.fql) | **Source:** [`detections/exfiltration/teams-external-file-share-spike.yml`](../../detections/exfiltration/teams-external-file-share-spike.yml)
+
+```text
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Workload="MicrosoftTeams" OR Workload="OneDrive"
+| search Operation IN ("SharingSet", "AddedToSecureLink")
+| bucket _time span=1h
+| stats count as ShareCount values(TargetUserOrGroupName) as Recipients by _time, UserId
+| where ShareCount >= 15
+| sort - ShareCount
+```
+
+**Tuning Notes:**
+- Exclude known partner tenant domains and require DLP sensitivity-label matching where available.
+
+### Unusual Outbound DNS or ICMP Traffic Spike from Non-Server Host
+
+- **Severity:** `medium` | **Domain:** `network` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.exfiltration`, `attack.command-and-control` | **Standalone:** [`fortigate-dns-or-icmp-volume-spike.fql`](fortigate-dns-or-icmp-volume-spike.fql) | **Source:** [`detections/exfiltration/fortigate-dns-or-icmp-volume-spike.yml`](../../detections/exfiltration/fortigate-dns-or-icmp-volume-spike.yml)
+
+```text
+sourcetype="fortigate:*"
+| where destPort=53 OR proto="ICMP"
+| where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+| bucket _time span=1h
+| stats sum(sentBytes) as TotalSentBytes count as Sessions by _time, srcIpAddr, destIpAddr, proto
+| where TotalSentBytes >= 52428800
+| sort - TotalSentBytes
+```
+
+**Tuning Notes:**
+- Exclude internal DNS forwarders and network monitoring appliances.
+
+### Script or Executable Launched from User Downloads or Temp Folder
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.initial-access`, `attack.execution` | **Standalone:** [`browser-download-script-archive-exec.fql`](browser-download-script-archive-exec.fql) | **Source:** [`detections/initial-access/browser-download-script-archive-exec.yml`](../../detections/initial-access/browser-download-script-archive-exec.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\(Downloads|AppData\\Local\\Temp)\\.+\.(exe|scr|com|bat|cmd|ps1|vbs|js)$")
+| where match(ParentBaseFileName, "(?i)^(explorer|winrar|7zfm|7z|cmd|powershell)\.exe$")
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude known signed vendor installers by signer certificate and trusted hash.
+
+### Executable or Script Written to Windows Startup Folder
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `30m`
+- **Tags:** `attack.persistence` | **Standalone:** [`windows-startup-folder-drop.fql`](windows-startup-folder-drop.fql) | **Source:** [`detections/persistence/windows-startup-folder-drop.yml`](../../detections/persistence/windows-startup-folder-drop.yml)
+
+```text
+event_simpleName=FileWritten
+| where match(TargetFileName, "(?i)\\Start Menu\\Programs\\Startup\\.+\.(exe|scr|lnk|vbs|js|ps1|bat|cmd|hta)$")
+| table _time, ComputerName, UserName, ContextBaseFileName, TargetFileName, SHA256HashData
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude trusted signed installer paths if noisy during enterprise rollouts.
+
+### New MFA Method Registered in Entra ID
+
+- **Severity:** `medium` | **Domain:** `identity` | **Noise:** `medium` | **SLA:** `30m`
+- **Tags:** `attack.persistence`, `attack.credential-access` | **Standalone:** [`entra-mfa-method-registered.fql`](entra-mfa-method-registered.fql) | **Source:** [`detections/persistence/entra-mfa-method-registered.yml`](../../detections/persistence/entra-mfa-method-registered.yml)
+
+```text
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| where match(OperationName, "(?i)registered security info") AND Result="success"
+| table _time, TargetUser, SourceIP, OperationName, ResultReason
+| sort - _time
+```
+
+**Tuning Notes:**
+- Raise severity to critical when preceded by risky sign-in, foreign IP, or impossible travel within 24 hours.
+
 ### Registry Run Key Persistence Pointing to Writable Path or Script
 
 - **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `medium` | **SLA:** `30m`
@@ -246,6 +982,22 @@ event_simpleName IN (AsepValueUpdate, RegGenericValueUpdate)
 **Tuning Notes:**
 - Require unsigned initiator or non-standard path before escalating per-user Run key changes.
 - Suppress known vendor updaters only when tied to expected signed executable paths.
+
+### Suspicious Linux Cron Job Referencing Temp or Download Utility
+
+- **Severity:** `medium` | **Domain:** `endpoint` | **Noise:** `low` | **SLA:** `30m`
+- **Tags:** `attack.persistence`, `attack.execution` | **Standalone:** [`linux-cron-persistence-suspicious.fql`](linux-cron-persistence-suspicious.fql) | **Source:** [`detections/persistence/linux-cron-persistence-suspicious.yml`](../../detections/persistence/linux-cron-persistence-suspicious.yml)
+
+```text
+event_simpleName=ProcessRollup2
+| where match(CommandLine, "(crontab|/etc/cron|/var/spool/cron)")
+| where match(CommandLine, "(curl|wget|/tmp/|/dev/shm/|base64|python|bash\s+-c)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time
+```
+
+**Tuning Notes:**
+- Exclude approved Ansible/Chef/Puppet service accounts deploying standard jobs.
 
 ### Suspicious Scheduled Task Pointing to Script or User-Writable Path
 

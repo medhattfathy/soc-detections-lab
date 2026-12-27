@@ -1,0 +1,9 @@
+-- Title    : WMI Event Subscription Persistence Created
+-- ID       : 7d362642-1743-416f-89e5-f3d07a21dc32
+-- Severity : high | Status: experimental | Domain: endpoint
+-- Tags     : attack.persistence, attack.execution
+-- Source   : detections/persistence/wmi-event-subscription-created.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-19", "Win-Sysmon-20", "Win-Sysmon-21")
+GROUP BY hostName, user, eventType
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

@@ -1,0 +1,12 @@
+// Title    : Potential Windows UAC Bypass Registry Modification
+// ID       : cf200d76-f624-4529-bdd8-b14a68045aef
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.privilege-escalation, attack.defense-evasion
+// Source   : detections/privilege-escalation/windows-uac-bypass-registry.yml
+let Lookback = 24h;
+DeviceRegistryEvents
+| where Timestamp > ago(Lookback)
+| where RegistryKey has_any ("\Classes\ms-settings\shell\open\command", "\Classes\mscfile\shell\open\command", "\Classes\Folder\shell\open\command")
+| where ActionType == "RegistryValueSet"
+| project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName
+| order by Timestamp desc

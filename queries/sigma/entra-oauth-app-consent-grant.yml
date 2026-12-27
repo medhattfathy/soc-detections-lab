@@ -1,0 +1,25 @@
+title: Risky OAuth Application Consent Grant in Entra ID
+id: ed65886b-9486-4d7f-9268-487b53747625
+status: test
+description: Detects user or admin consent granted to an external OAuth application
+  with broad delegated or application permissions, a common persistence path in cloud
+  compromises.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.initial-access
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - Consent to application
+    - Add OAuth2PermissionGrant
+  condition: selection
+falsepositives:
+- Authorized SaaS integrations approved through IT procurement
+level: high

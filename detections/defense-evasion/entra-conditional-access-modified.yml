@@ -1,0 +1,46 @@
+title: Entra ID Conditional Access Policy Modified or Disabled
+id: 3e15adf9-a7e2-4150-882a-e9d5cf433ad0
+status: test
+description: Detects updates, disabling, or deletion of Conditional Access policies that enforce MFA, compliant devices, or geographic access restrictions.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: cloud
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.defense-evasion
+data_sources:
+- entra_audit
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - Update conditional access policy
+    - Delete conditional access policy
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nAuditLogs\n| where TimeGenerated > ago(Lookback)\n| where OperationName has_any (\"conditional access policy\")\n| where Result == \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName),\n         ActorIP = tostring(InitiatedBy.user.ipAddress),\n         PolicyName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, Actor, ActorIP, OperationName, PolicyName, ModifiedProps = tostring(TargetResources[0].modifiedProperties)\n| order by TimeGenerated desc\n"
+  crowdstrike: 'sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+
+    | where match(OperationName, "(?i)conditional access policy") AND Result="success"
+
+    | table _time, InitiatedByUser, SourceIP, OperationName, PolicyName
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Azure-AD-UpdateConditionalAccessPolicy\", \"Azure-AD-DeleteConditionalAccessPolicy\")\n  AND result = \"success\"\nGROUP BY user, srcIpAddr, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Planned Identity/IAM policy updates performed during scheduled change windows
+tuning_notes:
+- Monitor specifically for state transitions from `enabled` to `disabled` or added exclusion groups.
+triage_steps:
+- Diff before/after JSON values in `ModifiedProps` to identify widened exclusions or disabled MFA.
+- Verify change ticket authorization.
+containment:
+- Restore the previous policy state immediately and investigate the modifying admin account.
+references: []

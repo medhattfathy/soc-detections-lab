@@ -1,0 +1,27 @@
+title: MFA Push Fatigue Burst Followed by Sign-In Success
+id: 20322380-de16-407b-8ffa-2f48cc848bc9
+status: test
+description: Detects multiple failed or denied MFA challenges for a single account
+  in a short window followed by a successful login, indicating possible MFA prompt
+  bombing.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.credential-access
+- attack.initial-access
+logsource:
+  category: authentication
+  product: azure
+detection:
+  selection:
+    ResultType:
+    - '500121'
+    - '50074'
+    - '50076'
+  condition: selection
+falsepositives:
+- User experiencing cellular delay or repeatedly retrying a misconfigured authenticator
+  prompt
+level: critical

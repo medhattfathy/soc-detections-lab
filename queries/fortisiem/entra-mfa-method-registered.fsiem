@@ -1,0 +1,10 @@
+-- Title    : New MFA Method Registered in Entra ID
+-- ID       : a8081bc4-0dc5-40fa-ad46-745d5eee838e
+-- Severity : medium | Status: experimental | Domain: identity
+-- Tags     : attack.persistence, attack.credential-access
+-- Source   : detections/persistence/entra-mfa-method-registered.yml
+phEventCategory = 4
+  AND eventType IN ("Azure-AD-UserRegisteredSecurityInfo", "Azure-AD-AdminRegisteredSecurityInfo")
+  AND result = "success"
+GROUP BY user, srcIpAddr
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

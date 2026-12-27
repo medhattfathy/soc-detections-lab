@@ -1,0 +1,12 @@
+// Title    : FortiGate Firewall Policy Disabled, Deleted, or Broadened
+// ID       : e7b7f078-1d2e-438f-ad87-b4c890e6c1cc
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/fortigate-firewall-policy-disabled.yml
+let Lookback = 24h;
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet" and Message has "firewall.policy"
+| where Message has_any ("Delete", "status disable", "service ALL", "dstaddr all")
+| project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message
+| order by TimeGenerated desc

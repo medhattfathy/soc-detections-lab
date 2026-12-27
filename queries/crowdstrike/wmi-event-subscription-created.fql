@@ -1,0 +1,9 @@
+// Title    : WMI Event Subscription Persistence Created
+// ID       : 7d362642-1743-416f-89e5-f3d07a21dc32
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.persistence, attack.execution
+// Source   : detections/persistence/wmi-event-subscription-created.yml
+event_simpleName IN (WmiCreatePipe, WmiConsumerRegistered, ProcessRollup2)
+| where event_simpleName="WmiConsumerRegistered" OR match(CommandLine, "(?i)(__EventFilter|CommandLineEventConsumer|ActiveScriptEventConsumer)")
+| table _time, ComputerName, UserName, event_simpleName, CommandLine, ConsumerName
+| sort - _time

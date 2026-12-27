@@ -1,0 +1,70 @@
+title: MSHTA or Regsvr32 Executing Scriptlet or Temp Payload
+id: 534efd30-7e80-4a04-a694-ed90238a1a87
+status: experimental
+description: Detects `mshta.exe` or `regsvr32.exe` invoking remote URLs, inline script engines, or files located in temporary staging folders.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.execution
+- attack.defense-evasion
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_bin:
+    Image|endswith:
+    - \mshta.exe
+    - \regsvr32.exe
+  selection_arg:
+    CommandLine|contains:
+    - 'javascript:'
+    - 'vbscript:'
+    - scrobj.dll
+    - \Temp\
+    - \AppData\
+    - http
+  condition: selection_bin and selection_arg
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where FileName in~ ("mshta.exe", "regsvr32.exe")
+
+    | where ProcessCommandLine has_any ("javascript:", "vbscript:", "scrobj.dll", "\Temp\", "\AppData\", "http://", "https://")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName=ProcessRollup2
+
+    | where match(ImageFileName, "(?i)\\(mshta|regsvr32)\.exe$")
+
+    | where match(CommandLine, "(?i)(javascript:|vbscript:|scrobj\.dll|\\Temp\\|\\AppData\\|https?://)")
+
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"mshta.exe\",\"regsvr32.exe\")\n  AND (cmdLine CONTAIN \"javascript:\" OR cmdLine CONTAIN \"vbscript:\" OR cmdLine CONTAIN \"scrobj.dll\" OR cmdLine CONTAIN \"\\Temp\\\" OR cmdLine CONTAIN \"http\")\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Rare legacy enterprise web apps relying on local HTA wrappers
+tuning_notes:
+- Exclude documented legacy internal HTA paths strictly by signed directory.
+triage_steps:
+- Examine full command line, parent process, and any follow-on network or dropped file events.
+containment:
+- Isolate host if unauthorized and block any referenced remote URL.
+references: []

@@ -1,0 +1,18 @@
+// Title    : Entra ID Rapid Impossible Travel Sign-In Anomaly
+// ID       : 5f0d499b-b47c-49f0-86bf-6962404c11c8
+// Severity : high | Status: experimental | Domain: identity
+// Tags     : attack.initial-access, attack.credential-access
+// Source   : detections/initial-access/entra-aitm-impossible-travel.yml
+let Lookback = 24h;
+let Window = 60m;
+SigninLogs
+| where TimeGenerated > ago(Lookback)
+| where ResultType == "0"
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| where isnotempty(Country)
+| summarize Countries = make_set(Country, 10), IPs = make_set(IPAddress, 10),
+            CountryCount = dcount(Country), SignIns = count(),
+            Apps = make_set(AppDisplayName, 10)
+    by UserPrincipalName, bin(TimeGenerated, Window)
+| where CountryCount >= 2
+| order by CountryCount desc, SignIns desc

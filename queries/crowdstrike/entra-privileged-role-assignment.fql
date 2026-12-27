@@ -1,0 +1,10 @@
+// Title    : Privileged Directory Role Assigned in Entra ID
+// ID       : 01ce7357-9f44-425e-8236-729392dc16b5
+// Severity : high | Status: test | Domain: cloud
+// Tags     : attack.privilege-escalation, attack.persistence
+// Source   : detections/privilege-escalation/entra-privileged-role-assignment.yml
+sourcetype="azure:audit" OR event_simpleName=EntraAuditEvent
+| where match(OperationName, "(?i)Add (eligible )?member to role") AND Result="success"
+| where match(RoleName, "(?i)(Global|Privileged Role|Security|Exchange|User|Application) Administrator")
+| table _time, InitiatedByUser, TargetUser, RoleName, OperationName
+| sort - _time

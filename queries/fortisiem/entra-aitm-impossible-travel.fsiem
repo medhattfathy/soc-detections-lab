@@ -1,0 +1,10 @@
+-- Title    : Entra ID Rapid Impossible Travel Sign-In Anomaly
+-- ID       : 5f0d499b-b47c-49f0-86bf-6962404c11c8
+-- Severity : high | Status: experimental | Domain: identity
+-- Tags     : attack.initial-access, attack.credential-access
+-- Source   : detections/initial-access/entra-aitm-impossible-travel.yml
+phEventCategory = 2
+  AND eventType IN ("Azure-AD-SignIn-Success", "O365-UserLoggedIn")
+  AND srcGeoCountry IS NOT NULL
+GROUP BY user
+CONDITION: DISTINCT(srcGeoCountry) >= 2 WITHIN 60 MINUTE

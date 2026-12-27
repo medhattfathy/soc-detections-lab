@@ -1,0 +1,15 @@
+// Title    : High-Volume MailItemsAccessed Burst from Single IP
+// ID       : f710959e-6acc-4ff3-96a4-4af0388ae8af
+// Severity : high | Status: experimental | Domain: cloud
+// Tags     : attack.collection, attack.exfiltration
+// Source   : detections/collection/m365-mass-mail-items-accessed.yml
+let Lookback = 24h;
+let Threshold = 250;
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online" and ActionType == "MailItemsAccessed"
+| summarize EventCount = count(), Folders = make_set(tostring(RawEventData.Folders), 5),
+            UserAgents = make_set(UserAgent, 5)
+    by AccountId, IPAddress, CountryCode, bin(Timestamp, 1h)
+| where EventCount >= Threshold
+| order by EventCount desc

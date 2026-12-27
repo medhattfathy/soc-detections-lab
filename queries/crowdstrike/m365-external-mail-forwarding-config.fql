@@ -1,0 +1,10 @@
+// Title    : Exchange Transport Rule or External Auto-Forwarding Enabled
+// ID       : 5904e79a-d879-40ac-b940-37060218562f
+// Severity : high | Status: experimental | Domain: cloud
+// Tags     : attack.persistence, attack.exfiltration
+// Source   : detections/persistence/m365-external-mail-forwarding-config.yml
+sourcetype="o365:*" OR event_simpleName=Office365Audit
+| search Operation IN ("New-TransportRule", "Set-TransportRule", "Set-Mailbox")
+| where match(Parameters, "(?i)(RedirectMessageTo|ForwardingSmtpAddress|BlindCopyTo)")
+| table _time, UserId, ClientIP, Operation, Parameters
+| sort - _time

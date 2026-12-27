@@ -1,0 +1,29 @@
+title: Exchange Transport Rule or External Auto-Forwarding Enabled
+id: 5904e79a-d879-40ac-b940-37060218562f
+status: experimental
+description: Detects tenant-level Exchange transport rules or mailbox SMTP forwarding
+  settings redirecting mail to external addresses.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.exfiltration
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation:
+    - New-TransportRule
+    - Set-TransportRule
+    - Set-Mailbox
+    Parameters|contains:
+    - RedirectMessageTo
+    - ForwardingSmtpAddress
+    - BlindCopyTo
+  condition: selection
+falsepositives:
+- Approved mail routing to verified external ticketing or archiving platforms
+level: high

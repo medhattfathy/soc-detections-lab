@@ -1,0 +1,23 @@
+title: Entra ID Conditional Access Policy Modified or Disabled
+id: 3e15adf9-a7e2-4150-882a-e9d5cf433ad0
+status: test
+description: Detects updates, disabling, or deletion of Conditional Access policies
+  that enforce MFA, compliant devices, or geographic access restrictions.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.defense-evasion
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationName:
+    - Update conditional access policy
+    - Delete conditional access policy
+  condition: selection
+falsepositives:
+- Planned Identity/IAM policy updates performed during scheduled change windows
+level: critical

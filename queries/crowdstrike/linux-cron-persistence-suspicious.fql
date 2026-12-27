@@ -1,0 +1,10 @@
+// Title    : Suspicious Linux Cron Job Referencing Temp or Download Utility
+// ID       : 9359878e-528c-4eea-88df-7effb9596646
+// Severity : medium | Status: experimental | Domain: endpoint
+// Tags     : attack.persistence, attack.execution
+// Source   : detections/persistence/linux-cron-persistence-suspicious.yml
+event_simpleName=ProcessRollup2
+| where match(CommandLine, "(crontab|/etc/cron|/var/spool/cron)")
+| where match(CommandLine, "(curl|wget|/tmp/|/dev/shm/|base64|python|bash\s+-c)")
+| table _time, ComputerName, UserName, ParentBaseFileName, CommandLine
+| sort - _time

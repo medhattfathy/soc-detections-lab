@@ -1,0 +1,21 @@
+title: Internal Host Performing Rapid Port or Host Scan
+id: 19e1074e-0c68-45c0-9e79-24582cf60bb6
+status: experimental
+description: Detects an internal endpoint hitting an abnormally high number of distinct
+  destination ports or IPs within a short window, signaling internal reconnaissance.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.discovery
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection:
+    distinct_ports_gte: 30
+  condition: selection
+falsepositives:
+- Authorized vulnerability scanners or network monitoring discovery tools
+level: medium

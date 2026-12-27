@@ -1,0 +1,11 @@
+// Title    : Entra ID Rapid Impossible Travel Sign-In Anomaly
+// ID       : 5f0d499b-b47c-49f0-86bf-6962404c11c8
+// Severity : high | Status: experimental | Domain: identity
+// Tags     : attack.initial-access, attack.credential-access
+// Source   : detections/initial-access/entra-aitm-impossible-travel.yml
+sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+| where ResultType="0" AND isnotnull(Country)
+| bucket _time span=60m
+| stats dc(Country) as CountryCount values(Country) as Countries values(IPAddress) as IPs values(AppDisplayName) as Apps count as SignIns by _time, UserPrincipalName
+| where CountryCount >= 2
+| sort - CountryCount

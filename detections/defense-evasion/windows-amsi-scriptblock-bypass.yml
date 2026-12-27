@@ -1,0 +1,61 @@
+title: Suspicious PowerShell Script-Scanning Evasion Indicators
+id: 12f8647e-f7df-4a01-bbb1-a82a23099937
+status: experimental
+description: Detects PowerShell command lines referencing script-scanning or logging-bypass keywords indicative of attempts to evade endpoint visibility.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.defense-evasion
+- attack.execution
+data_sources:
+- process_creation
+- powershell_scriptblock
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - amsiInitFailed
+    - AmsiUtils
+    - ScriptBlockLogging
+    - EtwEventWrite
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    DeviceProcessEvents
+
+    | where Timestamp > ago(Lookback)
+
+    | where ProcessCommandLine has_any ("amsiInitFailed", "AmsiUtils", "EtwEventWrite", "ScriptBlockLogging")
+
+    | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
+
+    | order by Timestamp desc
+
+    '
+  crowdstrike: 'event_simpleName IN (ProcessRollup2, ScriptControlScanTelemetry)
+
+    | where match(CommandLine, "(?i)(amsiInitFailed|AmsiUtils|EtwEventWrite|ScriptBlockLogging)")
+
+    | table _time, ComputerName, UserName, ImageFileName, CommandLine
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-PowerShell-4104\")\n  AND (cmdLine CONTAIN \"amsiInitFailed\" OR cmdLine CONTAIN \"AmsiUtils\" OR cmdLine CONTAIN \"EtwEventWrite\")\nGROUP BY hostName, user, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Authorized security research or purple-team validation exercises
+tuning_notes:
+- Exclude designated security testing lab hosts only.
+triage_steps:
+- Review full PowerShell script block context and check subsequent processes and network traffic.
+containment:
+- Isolate host if unauthorized and collect memory/script artifacts for deeper analysis.
+references: []

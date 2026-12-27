@@ -1,0 +1,53 @@
+title: Outbound HTTP Request Using Rare or Scripted User-Agent
+id: a30d2eb4-e968-4fc2-96f4-1fc53715324d
+status: experimental
+description: Detects outbound proxy/firewall requests using scripting or empty User-Agent strings toward rare external destinations.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: network
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.command-and-control
+data_sources:
+- proxy_traffic
+- firewall_traffic
+logsource:
+  category: proxy
+  product: firewall
+detection:
+  selection:
+    UserAgent|contains:
+    - curl/
+    - python-requests
+    - Go-http-client
+    - Wget/
+    - PowerShell
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet ScriptUAs = dynamic([\"curl/\", \"python-requests\", \"Go-http-client\", \"Wget/\", \"WindowsPowerShell\"]);\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where RequestClientApplication has_any (ScriptUAs)\n| where not (ipv4_is_private(DestinationIP))\n| summarize Hits = count(), Hosts = dcount(SourceIP), SampleUrls = make_set(RequestURL, 10)\n    by RequestClientApplication, DestinationHostName\n| where Hosts <= 2\n| order by Hits desc\n"
+  crowdstrike: 'sourcetype IN ("fortigate:*", "proxy:*")
+
+    | where match(UserAgent, "(?i)(curl/|python-requests|Go-http-client|Wget/|WindowsPowerShell)")
+
+    | eventstats dc(srcIpAddr) as HostCount by destHost
+
+    | where HostCount <= 2
+
+    | stats count as Hits values(url) as SampleUrls by srcIpAddr, destHost, UserAgent, HostCount
+
+    | sort - Hits
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\n  AND (httpUserAgent CONTAIN \"curl/\" OR httpUserAgent CONTAIN \"python-requests\" OR httpUserAgent CONTAIN \"Go-http-client\" OR httpUserAgent CONTAIN \"WindowsPowerShell\")\nGROUP BY srcIpAddr, destHostName, httpUserAgent\nCONDITION: COUNT(*) >= 3 WITHIN 15 MINUTE\n"
+falsepositives:
+- Developer workstations, package managers, or internal CI runners pulling updates
+tuning_notes:
+- Exclude approved developer subnets or known package registry destinations.
+triage_steps:
+- Verify process lineage on the source endpoint and destination domain reputation.
+containment:
+- Block malicious URLs/domains and inspect endpoint for staged payloads.
+references: []

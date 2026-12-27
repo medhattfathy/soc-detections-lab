@@ -1,0 +1,10 @@
+-- Title    : Suspicious Linux Interactive Shell Redirection Pattern
+-- ID       : 0b5139fd-1917-4d97-9672-b379d55c1f08
+-- Severity : critical | Status: experimental | Domain: endpoint
+-- Tags     : attack.execution, attack.command-and-control
+-- Source   : detections/execution/linux-reverse-shell-pattern.yml
+phEventCategory = 4
+  AND eventType IN ("Linux-Auditd-EXECVE", "Syslog-Process-Create")
+  AND (cmdLine CONTAIN "/dev/tcp/" OR cmdLine CONTAIN "mkfifo" OR cmdLine CONTAIN "nc -e" OR cmdLine CONTAIN "bash -i")
+GROUP BY hostName, user, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

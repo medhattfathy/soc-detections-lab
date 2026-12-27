@@ -1,0 +1,62 @@
+title: FortiGate Firewall Policy Disabled, Deleted, or Broadened
+id: e7b7f078-1d2e-438f-ad87-b4c890e6c1cc
+status: experimental
+description: Detects administrative modifications deleting or disabling FortiGate security policies or creating permissive allow-all rules.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: network
+noise_profile: low
+response_sla: 15m
+tags:
+- attack.defense-evasion
+data_sources:
+- firewall_audit
+logsource:
+  category: audit
+  product: firewall
+detection:
+  selection:
+    action:
+    - Delete
+    - Edit
+    cfgpath: firewall.policy
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    CommonSecurityLog
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where DeviceVendor == "Fortinet" and Message has "firewall.policy"
+
+    | where Message has_any ("Delete", "status disable", "service ALL", "dstaddr all")
+
+    | project TimeGenerated, DeviceName, SourceUserName, SourceIP, Activity, Message
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="fortigate:*"
+
+    | search subtype="system" cfgpath="firewall.policy"
+
+    | where match(msg, "(?i)(Delete|disable|dstaddr\s+"?all"?|service\s+"?ALL"?)")
+
+    | table _time, devname, user, srcip, action, msg
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND reptVendor = \"Fortinet\"\n  AND eventType IN (\"FortiGate-config-firewall-policy-delete\", \"FortiGate-config-firewall-policy-edit\")\nGROUP BY hostName, user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Planned network change requests approved during maintenance windows
+tuning_notes:
+- Cross-reference policy changes against ITSM change-ticket windows.
+triage_steps:
+- Review exact policy diff (source/dest/service/action) and verify admin authorization.
+containment:
+- Revert unauthorized policy change immediately and audit admin account sessions.
+references: []

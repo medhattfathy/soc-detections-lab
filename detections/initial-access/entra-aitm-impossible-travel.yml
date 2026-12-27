@@ -1,0 +1,49 @@
+title: Entra ID Rapid Impossible Travel Sign-In Anomaly
+id: 5f0d499b-b47c-49f0-86bf-6962404c11c8
+status: experimental
+description: Detects successful sign-ins for the same user from two distinct countries within a short interval, a frequent indicator of session token theft or AiTM phishing replay.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: identity
+noise_profile: medium
+response_sla: 15m
+tags:
+- attack.initial-access
+- attack.credential-access
+data_sources:
+- entra_signin
+logsource:
+  category: authentication
+  product: azure
+detection:
+  selection:
+    ResultType: '0'
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet Window = 60m;\nSigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType == \"0\"\n| extend Country = tostring(LocationDetails.countryOrRegion)\n| where isnotempty(Country)\n| summarize Countries = make_set(Country, 10), IPs = make_set(IPAddress, 10),\n            CountryCount = dcount(Country), SignIns = count(),\n            Apps = make_set(AppDisplayName, 10)\n    by UserPrincipalName, bin(TimeGenerated, Window)\n| where CountryCount >= 2\n| order by CountryCount desc, SignIns desc\n"
+  crowdstrike: 'sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+
+    | where ResultType="0" AND isnotnull(Country)
+
+    | bucket _time span=60m
+
+    | stats dc(Country) as CountryCount values(Country) as Countries values(IPAddress) as IPs values(AppDisplayName) as Apps count as SignIns by _time, UserPrincipalName
+
+    | where CountryCount >= 2
+
+    | sort - CountryCount
+
+    '
+  fortisiem: "phEventCategory = 2\n  AND eventType IN (\"Azure-AD-SignIn-Success\", \"O365-UserLoggedIn\")\n  AND srcGeoCountry IS NOT NULL\nGROUP BY user\nCONDITION: DISTINCT(srcGeoCountry) >= 2 WITHIN 60 MINUTE\n"
+falsepositives:
+- Corporate VPN exit node changes, mobile carrier roaming, or cloud proxy egress switching
+tuning_notes:
+- Exclude known corporate VPN/SASE egress IP pools and compare ASN/User-Agent pairs.
+triage_steps:
+- Compare device compliance, OS, browser User-Agent, and ASN between both sign-ins.
+- Verify with the user whether travel or VPN switching occurred.
+containment:
+- Revoke all refresh tokens, reset password, and review mailbox/OAuth activity after the suspicious login.
+references: []

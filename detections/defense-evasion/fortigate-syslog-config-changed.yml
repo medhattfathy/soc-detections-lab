@@ -1,0 +1,59 @@
+title: FortiGate Syslog or SIEM Logging Configuration Modified
+id: 050feb0d-054b-4651-bd9c-1b5246c05c62
+status: experimental
+description: Detects disabling or redirection of FortiGate syslog/FortiAnalyzer log forwarding, which interrupts SIEM visibility.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: network
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.defense-evasion
+data_sources:
+- firewall_audit
+logsource:
+  category: audit
+  product: firewall
+detection:
+  selection:
+    cfgpath: log.syslogd.setting
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    CommonSecurityLog
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where DeviceVendor == "Fortinet" and Message has_any ("log.syslogd", "log.fortianalyzer")
+
+    | where Message has_any ("disable", "Delete", "server")
+
+    | project TimeGenerated, DeviceName, SourceUserName, SourceIP, Message
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="fortigate:*"
+
+    | search subtype="system"
+
+    | where match(cfgpath, "(?i)log\.(syslogd|fortianalyzer)")
+
+    | table _time, devname, user, srcip, action, cfgpath, msg
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND reptVendor = \"Fortinet\"\n  AND (rawEventMsg CONTAIN \"log.syslogd\" OR rawEventMsg CONTAIN \"log.fortianalyzer\")\nGROUP BY hostName, user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Scheduled SIEM collector IP migration
+tuning_notes:
+- Verify against active SIEM maintenance records.
+triage_steps:
+- Check heartbeat/EPS drop for the affected firewall inside FortiSIEM.
+containment:
+- Restore original syslog forwarding immediately and investigate the modifying admin account.
+references: []

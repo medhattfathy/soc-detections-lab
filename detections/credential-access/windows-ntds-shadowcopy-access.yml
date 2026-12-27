@@ -1,0 +1,38 @@
+title: Active Directory Database (NTDS.dit) Extraction Activity
+id: 2ab94f5a-2672-4c30-916f-49ebaccfab06
+status: test
+description: Detects use of `ntdsutil` or shadow-copy utilities referencing `ntds.dit`, signaling attempted domain-wide credential dumping.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: critical
+domain: endpoint
+noise_profile: low
+response_sla: 10m
+tags:
+- attack.credential-access
+data_sources:
+- process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - ntds.dit
+    - ifm
+    - create full
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where (FileName =~ \"ntdsutil.exe\" and ProcessCommandLine has_any (\"ifm\", \"create full\", \"ntds\"))\n   or ProcessCommandLine has \"ntds.dit\"\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n| order by Timestamp desc\n"
+  crowdstrike: "event_simpleName=ProcessRollup2\n| where (match(ImageFileName, \"(?i)\\\\ntdsutil\\.exe$\") AND match(CommandLine, \"(?i)(ifm|create\\s+full|ntds)\"))\n   OR match(CommandLine, \"(?i)ntds\\.dit\")\n| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine\n| sort - _time\n"
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND (cmdLine CONTAIN \"ntds.dit\" OR (procName ENDSWITH \"ntdsutil.exe\" AND cmdLine CONTAIN \"ifm\"))\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+falsepositives:
+- Scheduled authorized domain-controller backup jobs
+tuning_notes:
+- Exclude verified AD backup service accounts only on approved backup schedules.
+triage_steps:
+- Treat as severe incident on Domain Controllers; inspect output staging paths and outbound transfers.
+containment:
+- Isolate affected DC if unauthorized, engage IR leadership, and plan krbtgt/privileged credential rotation.
+references: []

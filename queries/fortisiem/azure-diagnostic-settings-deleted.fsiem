@@ -1,0 +1,9 @@
+-- Title    : Azure Diagnostic Setting or Activity Log Alert Deleted
+-- ID       : 9845e74e-a4e8-448b-ab30-0ae4dfaf90f9
+-- Severity : critical | Status: test | Domain: cloud
+-- Tags     : attack.defense-evasion
+-- Source   : detections/defense-evasion/azure-diagnostic-settings-deleted.yml
+phEventCategory = 4
+  AND eventType IN ("Azure-DiagnosticSettings-Delete", "Azure-ActivityLogAlert-Delete")
+GROUP BY user, srcIpAddr, eventType
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

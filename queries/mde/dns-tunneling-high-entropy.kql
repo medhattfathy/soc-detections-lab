@@ -1,0 +1,15 @@
+// Title    : Potential DNS Tunneling via Abnormally Long Subdomain Queries
+// ID       : 8a2ffca8-6b4f-4d79-958b-5a377a8a1123
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.command-and-control, attack.exfiltration
+// Source   : detections/command-and-control/dns-tunneling-high-entropy.yml
+let Lookback = 24h;
+DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where RemotePort == 53 and isnotempty(RemoteUrl)
+| extend QLen = strlen(RemoteUrl), BaseDomain = strcat_array(array_slice(split(RemoteUrl, "."), -2, -1), ".")
+| where QLen >= 60
+| summarize UniqueQueries = dcount(RemoteUrl), QueryCount = count(), MaxLen = max(QLen)
+    by DeviceName, BaseDomain, bin(Timestamp, 15m)
+| where UniqueQueries >= 15
+| order by UniqueQueries desc

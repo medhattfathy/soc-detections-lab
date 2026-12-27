@@ -1,0 +1,50 @@
+title: Potential DNS Tunneling via Abnormally Long Subdomain Queries
+id: 8a2ffca8-6b4f-4d79-958b-5a377a8a1123
+status: experimental
+description: Detects unusually long DNS query labels combined with high unique-query volume to a single base domain, indicative of covert DNS tunneling or data exfiltration.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: network
+noise_profile: medium
+response_sla: 20m
+tags:
+- attack.command-and-control
+- attack.exfiltration
+data_sources:
+- dns_query
+logsource:
+  category: dns
+  product: firewall
+detection:
+  selection:
+    query_length_gte: 60
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nDeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where RemotePort == 53 and isnotempty(RemoteUrl)\n| extend QLen = strlen(RemoteUrl), BaseDomain = strcat_array(array_slice(split(RemoteUrl, \".\"), -2, -1), \".\")\n| where QLen >= 60\n| summarize UniqueQueries = dcount(RemoteUrl), QueryCount = count(), MaxLen = max(QLen)\n    by DeviceName, BaseDomain, bin(Timestamp, 15m)\n| where UniqueQueries >= 15\n| order by UniqueQueries desc\n"
+  crowdstrike: 'event_simpleName=DnsRequest
+
+    | eval QLen=len(DomainName)
+
+    | where QLen >= 60
+
+    | bucket _time span=15m
+
+    | stats dc(DomainName) as UniqueQueries count as QueryCount max(QLen) as MaxLen by _time, ComputerName
+
+    | where UniqueQueries >= 15
+
+    | sort - UniqueQueries
+
+    '
+  fortisiem: "phEventCategory = 3\n  AND eventType IN (\"FortiGate-dns-query\", \"Win-DNS-Query\")\n  AND LENGTH(hostName) >= 60\nGROUP BY srcIpAddr\nCONDITION: COUNT(*) >= 15 WITHIN 15 MINUTE\n"
+falsepositives:
+- Security DNS reputation lookups, DKIM/SPF checks, or CDN telemetry domains
+tuning_notes:
+- Exclude verified vendor telemetry domains (e.g., antivirus reputation lookup zones).
+triage_steps:
+- Inspect base domain age, registrar reputation, and initiating endpoint process.
+containment:
+- Sinkhole/block confirmed tunneling domain at DNS/FortiGate and isolate the endpoint.
+references: []

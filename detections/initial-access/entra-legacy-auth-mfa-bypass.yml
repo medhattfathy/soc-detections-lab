@@ -1,0 +1,71 @@
+title: Successful Entra ID Sign-In via Legacy Authentication Protocol
+id: 81a13a9b-70ff-49de-a361-e7b860e9cd43
+status: test
+description: Identifies successful sign-ins using legacy mail or client protocols that typically bypass modern MFA enforcement.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: high
+domain: identity
+noise_profile: low
+response_sla: 20m
+tags:
+- attack.initial-access
+- attack.defense-evasion
+data_sources:
+- entra_signin
+logsource:
+  category: authentication
+  product: azure
+detection:
+  selection:
+    ResultType: '0'
+    ClientAppUsed:
+    - IMAP4
+    - POP3
+    - SMTP
+    - Exchange ActiveSync
+    - Authenticated SMTP
+  condition: selection
+platform_queries:
+  mde: 'let Lookback = 24h;
+
+    let LegacyClients = dynamic(["IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Other clients", "Exchange ActiveSync"]);
+
+    SigninLogs
+
+    | where TimeGenerated > ago(Lookback)
+
+    | where ResultType == "0"
+
+    | where ClientAppUsed in (LegacyClients)
+
+    | extend Country = tostring(LocationDetails.countryOrRegion)
+
+    | project TimeGenerated, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent, AuthenticationRequirement
+
+    | order by TimeGenerated desc
+
+    '
+  crowdstrike: 'sourcetype="azure:signin" OR event_simpleName=EntraSignIn
+
+    | where ResultType="0"
+
+    | search ClientAppUsed IN ("IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Other clients", "Exchange ActiveSync")
+
+    | table _time, UserPrincipalName, IPAddress, Country, ClientAppUsed, AppDisplayName, UserAgent
+
+    | sort - _time
+
+    '
+  fortisiem: "phEventCategory = 2\n  AND eventType = \"Azure-AD-SignIn-Success\"\n  AND clientApp IN (\"IMAP4\", \"POP3\", \"SMTP\", \"Authenticated SMTP\", \"Exchange ActiveSync\")\nGROUP BY user, srcIpAddr, clientApp\nCONDITION: COUNT(*) >= 1 WITHIN 15 MINUTE\n"
+falsepositives:
+- Legacy multifunction printers or approved SMTP relay service accounts
+tuning_notes:
+- Restrict allow-lists strictly to documented service accounts and internal static egress IPs.
+triage_steps:
+- Check whether Conditional Access should have blocked this client type.
+- Review IP reputation and subsequent mailbox activity.
+containment:
+- Block legacy auth via Conditional Access, reset compromised credentials, and revoke sessions.
+references: []

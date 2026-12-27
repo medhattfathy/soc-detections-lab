@@ -1,0 +1,14 @@
+// Title    : Azure Storage Account Modified for Public Blob Access
+// ID       : acb8dc08-664b-4226-a600-a03d2de9c889
+// Severity : high | Status: experimental | Domain: cloud
+// Tags     : attack.impact, attack.exfiltration
+// Source   : detections/impact/azure-storage-public-access-enabled.yml
+let Lookback = 24h;
+AzureActivity
+| where TimeGenerated > ago(Lookback)
+| where OperationNameValue =~ "Microsoft.Storage/storageAccounts/write"
+| where ActivityStatusValue == "Success"
+| extend Body = tostring(parse_json(Properties).requestbody)
+| where Body has '"allowBlobPublicAccess":true'
+| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId
+| order by TimeGenerated desc

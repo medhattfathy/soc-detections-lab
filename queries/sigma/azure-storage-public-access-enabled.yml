@@ -1,0 +1,23 @@
+title: Azure Storage Account Modified for Public Blob Access
+id: acb8dc08-664b-4226-a600-a03d2de9c889
+status: experimental
+description: Detects changes enabling anonymous/public blob access on an Azure Storage
+  account, increasing exposure risk for stored backups or sensitive data.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.impact
+- attack.exfiltration
+logsource:
+  category: audit
+  product: azure
+detection:
+  selection:
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    Properties|contains: allowBlobPublicAccess
+  condition: selection
+falsepositives:
+- Intentionally public static-website hosting accounts approved by security
+level: high

@@ -1,0 +1,11 @@
+// Title    : Sudden Outbound Connection Spike Indicating Potential Botnet Flood
+// ID       : 7ad07379-f11e-481d-8f10-527bca80ab18
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.impact
+// Source   : detections/impact/fortigate-outbound-ddos-syn-spike.yml
+sourcetype="fortigate:*"
+| where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+| bucket _time span=5m
+| stats count as Sessions sum(sentBytes) as SentBytes by _time, srcIpAddr, destIpAddr, destPort
+| where Sessions >= 500
+| sort - Sessions

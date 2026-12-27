@@ -1,0 +1,52 @@
+title: Microsoft Teams External File Sharing Spike
+id: 53d40172-2802-4f38-b335-e7767a6fad13
+status: experimental
+description: Detects an unusual surge in files shared through Microsoft Teams to external domains or guest recipients.
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+level: medium
+domain: cloud
+noise_profile: medium
+response_sla: 30m
+tags:
+- attack.exfiltration
+- attack.collection
+data_sources:
+- m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection:
+    Operation:
+    - FileShared
+    - SharingSet
+  condition: selection
+platform_queries:
+  mde: "let Lookback = 24h;\nlet InternalDomain = \"example.com\"; // Replace with your corporate domain\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Teams\" or tostring(RawEventData.SourceFileName) has \".\"\n| where ActionType in (\"SharingSet\", \"AddedToSecureLink\")\n| extend TargetUser = tostring(RawEventData.TargetUserOrGroupName)\n| where isnotempty(TargetUser) and TargetUser contains \"@\" and TargetUser !endswith InternalDomain\n| summarize ShareCount = count(), ExternalRecipients = make_set(TargetUser, 10)\n    by AccountId, bin(Timestamp, 1h)\n| where ShareCount >= 15\n| order by ShareCount desc\n"
+  crowdstrike: 'sourcetype="o365:*" OR event_simpleName=Office365Audit
+
+    | search Workload="MicrosoftTeams" OR Workload="OneDrive"
+
+    | search Operation IN ("SharingSet", "AddedToSecureLink")
+
+    | bucket _time span=1h
+
+    | stats count as ShareCount values(TargetUserOrGroupName) as Recipients by _time, UserId
+
+    | where ShareCount >= 15
+
+    | sort - ShareCount
+
+    '
+  fortisiem: "phEventCategory = 4\n  AND eventType IN (\"O365-Teams-SharingSet\", \"O365-Teams-AddedToSecureLink\")\nGROUP BY user\nCONDITION: COUNT(*) >= 15 WITHIN 60 MINUTE\n"
+falsepositives:
+- Active external vendor projects or cross-company collaboration channels
+tuning_notes:
+- Exclude known partner tenant domains and require DLP sensitivity-label matching where available.
+triage_steps:
+- Verify recipient domains and confirm whether files contain regulated or confidential content.
+containment:
+- Revoke external sharing access and engage DLP/data owner if unauthorized.
+references: []

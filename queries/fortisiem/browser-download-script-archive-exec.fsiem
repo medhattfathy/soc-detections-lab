@@ -1,0 +1,11 @@
+-- Title    : Script or Executable Launched from User Downloads or Temp Folder
+-- ID       : f4427ce6-c4a5-407c-bbb9-c7a86c7f672f
+-- Severity : medium | Status: experimental | Domain: endpoint
+-- Tags     : attack.initial-access, attack.execution
+-- Source   : detections/initial-access/browser-download-script-archive-exec.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND (procName CONTAIN "\Downloads\" OR procName CONTAIN "\AppData\Local\Temp\")
+  AND parentProcName IN ("explorer.exe","winrar.exe","7zfm.exe","cmd.exe","powershell.exe")
+GROUP BY hostName, user, procName
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

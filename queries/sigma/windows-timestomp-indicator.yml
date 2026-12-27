@@ -1,0 +1,24 @@
+title: Suspicious File Timestamp Modification via PowerShell
+id: 2c9f1a12-6a7f-4528-9fd7-b292a3e724e3
+status: experimental
+description: Detects script commands explicitly altering `CreationTime` or `LastWriteTime`
+  metadata on files in staging or execution directories.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.defense-evasion
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - CreationTime
+    - LastWriteTime
+    - LastAccessTime
+  condition: selection
+falsepositives:
+- Build, archival, or backup utilities synchronizing file timestamps
+level: medium
