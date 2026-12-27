@@ -2,7 +2,7 @@ title: Anomalous Access or Dumping Activity Targeting LSASS
 id: 1bc749ad-d7e6-442e-93c0-8c7b7134d705
 status: experimental
 description: Detects suspicious processes attempting to dump or read memory from the Local Security Authority Subsystem Service (lsass.exe), a high-signal indicator of credential access.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: critical

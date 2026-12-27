@@ -5,7 +5,7 @@ description: Detects successful sign-ins for the same user from two distinct cou
   within a short interval, a frequent indicator of session token theft or AiTM phishing
   replay.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

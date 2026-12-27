@@ -2,7 +2,7 @@ title: Large Outbound Upload to External IP on Non-Standard Port
 id: 11357dea-6934-49c6-a934-80a30adbe5db
 status: test
 description: Detects unusually high outbound data volume from an internal host to an external destination over non-standard ports or outside sanctioned backup destinations, signaling potential exfiltration.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

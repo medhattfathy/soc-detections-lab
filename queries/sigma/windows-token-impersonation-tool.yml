@@ -4,7 +4,7 @@ status: test
 description: Detects non-administrative service accounts or web/application processes
   spawning high-integrity interactive shells (`SYSTEM` context) unexpectedly.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

@@ -4,7 +4,7 @@ status: experimental
 description: Detects a single endpoint initiating WinRM (`5985`/`5986`) connections
   to an unusually high number of internal hosts within 15 minutes.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

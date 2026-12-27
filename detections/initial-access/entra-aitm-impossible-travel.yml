@@ -2,7 +2,7 @@ title: Entra ID Rapid Impossible Travel Sign-In Anomaly
 id: 5f0d499b-b47c-49f0-86bf-6962404c11c8
 status: experimental
 description: Detects successful sign-ins for the same user from two distinct countries within a short interval, a frequent indicator of session token theft or AiTM phishing replay.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

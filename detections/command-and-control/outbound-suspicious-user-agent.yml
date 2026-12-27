@@ -2,7 +2,7 @@ title: Outbound HTTP Request Using Rare or Scripted User-Agent
 id: a30d2eb4-e968-4fc2-96f4-1fc53715324d
 status: experimental
 description: Detects outbound proxy/firewall requests using scripting or empty User-Agent strings toward rare external destinations.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: medium

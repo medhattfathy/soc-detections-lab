@@ -5,7 +5,7 @@ description: Detects an abnormal surge of Exchange mailbox read/sync events from
   external IP, indicative of automated email harvesting after token or credential
   theft.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

@@ -4,7 +4,7 @@ status: test
 description: Detects a short-window burst of multiple built-in directory and privilege
   enumeration commands from a single host and user, suggesting post-compromise discovery.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

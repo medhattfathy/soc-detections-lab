@@ -2,7 +2,7 @@ title: Entra ID Conditional Access Policy Modified or Disabled
 id: 3e15adf9-a7e2-4150-882a-e9d5cf433ad0
 status: test
 description: Detects updates, disabling, or deletion of Conditional Access policies that enforce MFA, compliant devices, or geographic access restrictions.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: critical

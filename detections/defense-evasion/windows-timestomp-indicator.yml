@@ -2,7 +2,7 @@ title: Suspicious File Timestamp Modification via PowerShell
 id: 2c9f1a12-6a7f-4528-9fd7-b292a3e724e3
 status: experimental
 description: Detects script commands explicitly altering `CreationTime` or `LastWriteTime` metadata on files in staging or execution directories.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: medium

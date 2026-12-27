@@ -2,7 +2,7 @@ title: Bulk Archive Creation Followed by Unapproved Transfer Utility
 id: caf792d3-223c-428c-9c74-8befd8a2e1a1
 status: experimental
 description: Identifies execution of archive staging tools in sensitive or temporary locations correlated with outbound cloud-sync or transfer utilities commonly seen in data staging and exfiltration.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

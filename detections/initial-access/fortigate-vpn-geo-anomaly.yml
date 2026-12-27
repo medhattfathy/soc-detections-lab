@@ -2,7 +2,7 @@ title: FortiGate SSL-VPN Login Success from Unexpected Country
 id: 3faa3527-9b90-41d5-b479-2c025395c621
 status: experimental
 description: Detects successful FortiGate SSL-VPN authentication originating from countries outside approved operational regions.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

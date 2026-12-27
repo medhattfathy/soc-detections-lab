@@ -2,7 +2,7 @@ title: WinRM / PowerShell Remoting Fan-Out to Multiple Internal Hosts
 id: d87881e7-a049-473c-9070-350759e67e32
 status: experimental
 description: Detects a single endpoint initiating WinRM (`5985`/`5986`) connections to an unusually high number of internal hosts within 15 minutes.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

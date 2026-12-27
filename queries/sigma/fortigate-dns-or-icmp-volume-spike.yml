@@ -4,7 +4,7 @@ status: experimental
 description: Detects abnormally high outbound DNS or ICMP byte volume from a workstation
   endpoint, pointing to potential covert exfiltration.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

@@ -78,7 +78,7 @@ def main() -> int:
     parser.add_argument("--tactic", required=True, choices=sorted(ALLOWED_TACTICS), help="Primary tactic folder")
     parser.add_argument("--level", default="medium", choices=sorted(ALLOWED_LEVELS), help="Severity level")
     parser.add_argument("--domain", default="endpoint", choices=sorted(ALLOWED_DOMAINS), help="Telemetry domain")
-    parser.add_argument("--author", default="Medhat Fathy (0xmedhat)", help="Rule author")
+    parser.add_argument("--author", default="Medhat Fathy (medhattfathy)", help="Rule author")
     parser.add_argument("--slug", help="Optional custom filename slug")
     args = parser.parse_args()
 

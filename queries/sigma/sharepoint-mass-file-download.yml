@@ -4,7 +4,7 @@ status: experimental
 description: Detects unusually high volume of file downloads or sync operations from
   SharePoint Online / OneDrive by a single user within one hour.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

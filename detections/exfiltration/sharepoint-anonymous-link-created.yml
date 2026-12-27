@@ -2,7 +2,7 @@ title: Excessive Anonymous Sharing Links Created in SharePoint
 id: 24a2a4ce-6aa0-4c79-bac6-3046ffeae148
 status: experimental
 description: Detects a burst of anonymous ('Anyone with the link') sharing links created in SharePoint or OneDrive, creating potential unintentional or malicious data exposure.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: medium

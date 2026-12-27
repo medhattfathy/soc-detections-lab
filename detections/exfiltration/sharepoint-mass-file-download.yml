@@ -2,7 +2,7 @@ title: Bulk SharePoint or OneDrive File Download Spike
 id: 4c99526f-cbc0-457d-95cb-a8ec67ba8aa9
 status: experimental
 description: Detects unusually high volume of file downloads or sync operations from SharePoint Online / OneDrive by a single user within one hour.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

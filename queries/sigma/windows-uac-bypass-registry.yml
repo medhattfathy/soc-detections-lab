@@ -4,7 +4,7 @@ status: experimental
 description: Detects registry writes to known user-writable hijack keys (e.g., `ms-settings\shell\open\command`)
   associated with User Account Control elevation bypasses.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

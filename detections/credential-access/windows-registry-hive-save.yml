@@ -2,7 +2,7 @@ title: Windows Credential Registry Hive Export via reg.exe
 id: cc70f2a7-31a4-4d48-9723-d1b16b448e88
 status: test
 description: Detects attempts to save or export the `SAM`, `SECURITY`, or `SYSTEM` registry hives to disk, commonly used to extract offline password hashes.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: critical

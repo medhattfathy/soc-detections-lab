@@ -2,7 +2,7 @@ title: Periodic Low-Jitter Outbound Beaconing to Rare External IP
 id: 88f957f5-5833-4cb0-a228-66d001fa0e57
 status: experimental
 description: Detects repetitive outbound connections from an endpoint to a single rare external IP and port with low inter-arrival timing variance, indicative of automated C2 beaconing.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

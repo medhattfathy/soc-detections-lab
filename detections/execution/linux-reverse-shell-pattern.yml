@@ -2,7 +2,7 @@ title: Suspicious Linux Interactive Shell Redirection Pattern
 id: 0b5139fd-1917-4d97-9672-b379d55c1f08
 status: experimental
 description: Detects shell or scripting interpreter command lines containing common socket/pipe redirection patterns indicative of unauthorized remote shell sessions on Linux endpoints.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: critical

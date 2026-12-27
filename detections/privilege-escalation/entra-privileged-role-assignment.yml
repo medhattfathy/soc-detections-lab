@@ -2,7 +2,7 @@ title: Privileged Directory Role Assigned in Entra ID
 id: 01ce7357-9f44-425e-8236-729392dc16b5
 status: test
 description: Detects permanent or active assignment of high-privilege Entra ID directory roles (e.g., Global Administrator, Security Administrator, Exchange Administrator).
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

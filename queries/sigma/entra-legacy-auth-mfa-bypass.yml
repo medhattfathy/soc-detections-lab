@@ -4,7 +4,7 @@ status: test
 description: Identifies successful sign-ins using legacy mail or client protocols
   that typically bypass modern MFA enforcement.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

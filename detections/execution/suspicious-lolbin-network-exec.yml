@@ -2,7 +2,7 @@ title: Built-in System Utility Performing Remote URL Execution
 id: 13b44b47-0504-4dd7-9d27-e948287ea223
 status: test
 description: Identifies built-in Windows binaries invoked with remote URL arguments to fetch or execute content outside standard software deployment workflows.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

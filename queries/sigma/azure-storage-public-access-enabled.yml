@@ -4,7 +4,7 @@ status: experimental
 description: Detects changes enabling anonymous/public blob access on an Azure Storage
   account, increasing exposure risk for stored backups or sensitive data.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

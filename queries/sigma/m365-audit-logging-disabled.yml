@@ -4,7 +4,7 @@ status: test
 description: Detects administrative actions that disable tenant-wide Unified Audit
   Logging or individual mailbox auditing to conceal malicious activity.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

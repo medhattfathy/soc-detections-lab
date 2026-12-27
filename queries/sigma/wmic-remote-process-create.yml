@@ -5,7 +5,7 @@ description: Detects usage of wmic.exe to spawn processes locally or remotely vi
   `/node:` or `process call create`, frequently seen in lateral movement and script
   execution.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

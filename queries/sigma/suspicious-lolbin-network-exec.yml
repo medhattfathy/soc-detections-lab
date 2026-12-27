@@ -4,7 +4,7 @@ status: test
 description: Identifies built-in Windows binaries invoked with remote URL arguments
   to fetch or execute content outside standard software deployment workflows.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

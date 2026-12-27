@@ -2,7 +2,7 @@ title: Suspicious PowerShell Script-Scanning Evasion Indicators
 id: 12f8647e-f7df-4a01-bbb1-a82a23099937
 status: experimental
 description: Detects PowerShell command lines referencing script-scanning or logging-bypass keywords indicative of attempts to evade endpoint visibility.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

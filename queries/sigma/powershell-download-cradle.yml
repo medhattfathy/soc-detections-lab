@@ -4,7 +4,7 @@ status: test
 description: Detects PowerShell command lines combining remote web retrieval methods
   with direct in-memory invocation keywords.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

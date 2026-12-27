@@ -4,7 +4,7 @@ status: test
 description: Detects attempts to save or export the `SAM`, `SECURITY`, or `SYSTEM`
   registry hives to disk, commonly used to extract offline password hashes.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

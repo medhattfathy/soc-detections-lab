@@ -2,7 +2,7 @@ title: Endpoint Security Control or Audit Logging Tampering
 id: b79c50bb-7a3d-4375-b7e6-74c7887a9cbf
 status: test
 description: Detects command-line attempts to disable endpoint antivirus protections, add broad Defender exclusions, or clear Windows event logs to evade detection.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

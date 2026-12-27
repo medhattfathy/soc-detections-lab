@@ -2,7 +2,7 @@ title: Successful Entra ID Sign-In via Legacy Authentication Protocol
 id: 81a13a9b-70ff-49de-a361-e7b860e9cd43
 status: test
 description: Identifies successful sign-ins using legacy mail or client protocols that typically bypass modern MFA enforcement.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

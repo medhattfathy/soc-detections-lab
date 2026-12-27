@@ -2,7 +2,7 @@ title: User-Assisted Script Launch via Run Dialog (ClickFix Pattern)
 id: bd93b9f6-a286-4032-8931-5b61d9c2d17f
 status: experimental
 description: Detects script interpreters or remote-fetch utilities launched directly by explorer.exe with HTTP/URL or obfuscation indicators, consistent with fake CAPTCHA / clipboard-to-shell lures.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

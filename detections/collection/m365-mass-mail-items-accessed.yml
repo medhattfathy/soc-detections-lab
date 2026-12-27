@@ -2,7 +2,7 @@ title: High-Volume MailItemsAccessed Burst from Single IP
 id: f710959e-6acc-4ff3-96a4-4af0388ae8af
 status: experimental
 description: Detects an abnormal surge of Exchange mailbox read/sync events from one external IP, indicative of automated email harvesting after token or credential theft.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

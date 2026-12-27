@@ -2,7 +2,7 @@ title: Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
 id: e9fd6957-84c6-4123-9237-80e0c38580c2
 status: experimental
 description: Detects creation or modification of mailbox inbox rules that forward mail externally, redirect messages, or delete/move security-related emails, commonly seen after account compromise.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

@@ -4,7 +4,7 @@ status: experimental
 description: Detects `mshta.exe` or `regsvr32.exe` invoking remote URLs, inline script
   engines, or files located in temporary staging folders.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

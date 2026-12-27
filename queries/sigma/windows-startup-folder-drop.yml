@@ -4,7 +4,7 @@ status: test
 description: Detects creation of executables, shortcuts, or scripts inside per-user
   or all-users Windows Startup directories by non-installer processes.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

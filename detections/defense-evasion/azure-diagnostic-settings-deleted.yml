@@ -2,7 +2,7 @@ title: Azure Diagnostic Setting or Activity Log Alert Deleted
 id: 9845e74e-a4e8-448b-ab30-0ae4dfaf90f9
 status: test
 description: Detects deletion or disabling of Azure diagnostic settings or log alerts, which blinds security monitoring across cloud subscriptions.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: critical

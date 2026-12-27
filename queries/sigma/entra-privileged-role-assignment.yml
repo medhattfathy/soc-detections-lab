@@ -4,7 +4,7 @@ status: test
 description: Detects permanent or active assignment of high-privilege Entra ID directory
   roles (e.g., Global Administrator, Security Administrator, Exchange Administrator).
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

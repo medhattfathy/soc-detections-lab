@@ -1,6 +1,6 @@
 # soc-detections-lab
 
-Production-minded **Detection-as-Code** repository by **Medhat Fathy (`0xmedhat`)** built for real-world **Tier-less SOC** operations across:
+Production-minded **Detection-as-Code** repository by **Medhat Fathy (`medhattfathy`)** built for real-world **Tier-less SOC** operations across:
 
 - **Microsoft Defender for Endpoint / Sentinel** (`KQL`)
 - **CrowdStrike Falcon** (classic Event Search / FQL)

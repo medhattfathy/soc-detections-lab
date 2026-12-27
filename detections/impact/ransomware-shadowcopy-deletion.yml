@@ -2,7 +2,7 @@ title: Volume Shadow Copy or Backup Recovery Deletion
 id: 2feeb9ba-13a7-45e1-9d86-6a96f3a87973
 status: test
 description: Detects built-in recovery utilities deleting Volume Shadow Copies, disabling Windows Recovery, or purging backups — a classic pre-encryption ransomware signal.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: critical

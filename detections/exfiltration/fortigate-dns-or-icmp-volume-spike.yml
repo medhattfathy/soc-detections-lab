@@ -2,7 +2,7 @@ title: Unusual Outbound DNS or ICMP Traffic Spike from Non-Server Host
 id: 58b3215e-9be4-426f-99ec-5bb6d6fb975e
 status: experimental
 description: Detects abnormally high outbound DNS or ICMP byte volume from a workstation endpoint, pointing to potential covert exfiltration.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: medium

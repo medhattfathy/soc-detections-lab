@@ -2,7 +2,7 @@ title: FortiGate Syslog or SIEM Logging Configuration Modified
 id: 050feb0d-054b-4651-bd9c-1b5246c05c62
 status: experimental
 description: Detects disabling or redirection of FortiGate syslog/FortiAnalyzer log forwarding, which interrupts SIEM visibility.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: critical

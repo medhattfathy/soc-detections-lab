@@ -4,7 +4,7 @@ status: test
 description: Detects repeated failed administrative login attempts against FortiGate
   management interfaces from a single source IP.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

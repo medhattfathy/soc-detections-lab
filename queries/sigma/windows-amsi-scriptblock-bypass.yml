@@ -4,7 +4,7 @@ status: experimental
 description: Detects PowerShell command lines referencing script-scanning or logging-bypass
   keywords indicative of attempts to evade endpoint visibility.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

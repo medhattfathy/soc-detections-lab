@@ -2,7 +2,7 @@ title: PowerShell Remote Download and Execution Pattern
 id: 57059648-03f7-4f49-b0d1-339e2ec17604
 status: test
 description: Detects PowerShell command lines combining remote web retrieval methods with direct in-memory invocation keywords.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

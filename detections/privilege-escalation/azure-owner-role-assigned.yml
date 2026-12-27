@@ -2,7 +2,7 @@ title: Azure RBAC Owner or Contributor Role Assigned at Broad Scope
 id: 3d7291de-71f7-4ffc-abfe-864cd362f868
 status: test
 description: Detects assignment of high-privilege Azure RBAC roles such as Owner or User Access Administrator at subscription or management-group scope.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

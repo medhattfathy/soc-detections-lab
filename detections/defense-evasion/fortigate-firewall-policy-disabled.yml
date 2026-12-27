@@ -2,7 +2,7 @@ title: FortiGate Firewall Policy Disabled, Deleted, or Broadened
 id: e7b7f078-1d2e-438f-ad87-b4c890e6c1cc
 status: experimental
 description: Detects administrative modifications deleting or disabling FortiGate security policies or creating permissive allow-all rules.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

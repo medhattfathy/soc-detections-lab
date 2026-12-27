@@ -2,7 +2,7 @@ title: WMI Event Subscription Persistence Created
 id: 7d362642-1743-416f-89e5-f3d07a21dc32
 status: experimental
 description: Detects creation of permanent WMI event consumers or bindings, a stealthy persistence technique executing commands or scripts on system triggers.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high

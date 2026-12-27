@@ -5,7 +5,7 @@ description: Identifies execution of archive staging tools in sensitive or tempo
   locations correlated with outbound cloud-sync or transfer utilities commonly seen
   in data staging and exfiltration.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

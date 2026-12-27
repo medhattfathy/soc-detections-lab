@@ -2,7 +2,7 @@ title: Suspicious Scheduled Task Pointing to Script or User-Writable Path
 id: ebc72f42-d318-49b4-803b-039761ce5e89
 status: test
 description: Detects scheduled tasks configured to execute script interpreters or binaries stored in user-writable staging directories, indicating potential persistence.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: medium

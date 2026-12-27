@@ -5,7 +5,7 @@ description: Detects repetitive outbound connections from an endpoint to a singl
   rare external IP and port with low inter-arrival timing variance, indicative of
   automated C2 beaconing.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

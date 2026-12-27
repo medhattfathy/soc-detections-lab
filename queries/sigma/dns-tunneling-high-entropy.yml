@@ -4,7 +4,7 @@ status: experimental
 description: Detects unusually long DNS query labels combined with high unique-query
   volume to a single base domain, indicative of covert DNS tunneling or data exfiltration.
 references: []
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 tags:

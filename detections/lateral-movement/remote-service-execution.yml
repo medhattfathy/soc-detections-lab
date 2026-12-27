@@ -2,7 +2,7 @@ title: Remote Service Creation for Potential Lateral Movement
 id: c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43
 status: experimental
 description: Detects creation or configuration of services using remote-administration patterns or execution from administrative shares outside authorized IT management systems.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: high

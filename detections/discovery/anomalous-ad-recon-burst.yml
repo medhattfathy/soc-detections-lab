@@ -2,7 +2,7 @@ title: Anomalous Active Directory Reconnaissance Command Burst
 id: 55f4a18f-2878-4126-97fa-ca430aae1b2b
 status: test
 description: Detects a short-window burst of multiple built-in directory and privilege enumeration commands from a single host and user, suggesting post-compromise discovery.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: medium

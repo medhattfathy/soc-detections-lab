@@ -2,7 +2,7 @@ title: Registry Run Key Persistence Pointing to Writable Path or Script
 id: 205bfad6-d351-4424-87b3-d0e7402d3d50
 status: test
 description: Detects modifications to Windows Run or RunOnce registry persistence keys referencing user-writable folders or script engines outside approved installer paths.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: 2026-12-27
 modified: 2026-12-27
 level: medium

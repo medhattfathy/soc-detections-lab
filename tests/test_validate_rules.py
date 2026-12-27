@@ -20,7 +20,7 @@ def sample_rule() -> dict:
         "id": "11111111-2222-4333-8444-555555555555",
         "status": "experimental",
         "description": "Checks validator acceptance for a compliant v2 rule.",
-        "author": "Medhat Fathy (0xmedhat)",
+        "author": "Medhat Fathy (medhattfathy)",
         "date": "2026-12-27",
         "modified": "2026-12-27",
         "level": "medium",

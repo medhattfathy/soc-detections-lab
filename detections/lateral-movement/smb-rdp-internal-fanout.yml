@@ -2,7 +2,7 @@ title: Internal SMB or RDP Connection Fan-Out
 id: a792fc3e-8bc8-414f-9681-7e980e040772
 status: test
 description: Detects a single endpoint opening SMB (445) or RDP (3389) connections to unusually many internal hosts within 15 minutes.
-author: Medhat Fathy (0xmedhat)
+author: Medhat Fathy (medhattfathy)
 date: '2026-12-27'
 modified: '2026-12-27'
 level: high
