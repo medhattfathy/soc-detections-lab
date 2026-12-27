@@ -1,0 +1,12 @@
+-- Title    : Large Outbound Upload to External IP on Non-Standard Port
+-- ID       : 11357dea-6934-49c6-a934-80a30adbe5db
+-- Severity : high | Status: test | Domain: network
+-- Tags     : attack.exfiltration
+-- Source   : detections/exfiltration/large-outbound-upload-unusual-port.yml
+-- FortiGate high-volume egress on non-standard port (500 MB threshold)
+phEventCategory = 3
+  AND reptVendor = "Fortinet"
+  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)
+  AND destPort NOT IN (80, 443, 25, 587)
+GROUP BY srcIpAddr, destIpAddr, destPort
+CONDITION: SUM(sentBytes) >= 524288000 WITHIN 1 HOUR

@@ -1,0 +1,84 @@
+title: Anomalous Active Directory Reconnaissance Command Burst
+id: 55f4a18f-2878-4126-97fa-ca430aae1b2b
+status: test
+description: Detects a short-window burst of multiple built-in directory and privilege enumeration commands from a single host and user, suggesting post-compromise discovery.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: medium
+domain: endpoint
+noise_profile: medium
+response_sla: 30m
+tags:
+  - attack.discovery
+data_sources:
+  - process_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_cmd:
+    Image|endswith:
+      - '\net.exe'
+      - '\net1.exe'
+      - '\nltest.exe'
+      - '\dsquery.exe'
+      - '\whoami.exe'
+      - '\quser.exe'
+  selection_args:
+    CommandLine|contains:
+      - 'domain admins'
+      - 'enterprise admins'
+      - '/domain'
+      - 'domain_trusts'
+      - 'dclist'
+      - '/all'
+      - '/groups'
+  condition: selection_cmd and selection_args
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let Window = 5m;
+    let MinDistinctTools = 3;
+    let MinCommands = 6;
+    let ReconTools = dynamic(["net.exe", "net1.exe", "nltest.exe", "dsquery.exe", "whoami.exe", "quser.exe"]);
+    let ApprovedAccounts = dynamic([]); // Add read-only inventory accounts
+    DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where FileName in~ (ReconTools)
+    | where AccountName !in~ (ApprovedAccounts)
+    | where ProcessCommandLine has_any ("domain admins", "enterprise admins", "/domain", "domain_trusts", "dclist", "/all", "/groups")
+    | summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+                DistinctTools = dcount(FileName), CmdCount = count(),
+                Tools = make_set(FileName), Commands = make_set(ProcessCommandLine, 12)
+        by bin(Timestamp, Window), DeviceName, AccountName, InitiatingProcessFileName
+    | where DistinctTools >= MinDistinctTools or CmdCount >= MinCommands
+    | order by CmdCount desc, LastSeen desc
+  crowdstrike: |
+    #event_simpleName=ProcessRollup2
+    | ImageFileName=/\\(net|net1|nltest|dsquery|whoami|quser)\.exe$/i
+    | CommandLine=/(domain admins|enterprise admins|\/domain|domain_trusts|dclist|\/all|\/groups)/i
+    | groupBy([ComputerName, UserName], function=[count(as=CmdCount), count(field=ImageFileName, distinct=true, as=DistinctTools), collect([CommandLine], limit=12)], span=5m)
+    | DistinctTools >= 3 OR CmdCount >= 6
+    | sort(CmdCount, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+      AND procName IN ("net.exe","net1.exe","nltest.exe","dsquery.exe","whoami.exe","quser.exe")
+      AND (cmdLine CONTAIN "domain admins" OR cmdLine CONTAIN "enterprise admins" OR cmdLine CONTAIN "/domain"
+        OR cmdLine CONTAIN "domain_trusts" OR cmdLine CONTAIN "dclist" OR cmdLine CONTAIN "/all" OR cmdLine CONTAIN "/groups")
+    GROUP BY hostName, user
+    CONDITION: DISTINCT(procName) >= 3 OR COUNT(*) >= 6 WITHIN 5 MINUTE
+falsepositives:
+  - IT helpdesk troubleshooting scripts, logon diagnostic scripts, or onboarding inventory jobs
+  - Authorized red/purple team assessments
+tuning_notes:
+  - Exclude known read-only inventory scripts by parent script path and dedicated automation account.
+  - Tune the distinct-tool threshold per environment size (stricter for standard user workstations).
+triage_steps:
+  - Check whether the user account belongs to IT/AD administration or a standard business role.
+  - Review parent process lineage to distinguish interactive shell usage from standard GPO/logon scripts.
+  - Pivot for subsequent remote authentication, SMB access, or credential-access events within 30 minutes.
+containment:
+  - Contact the user/owner to validate if unexpected; escalate to host isolation and account review if unauthorized.
+references: []

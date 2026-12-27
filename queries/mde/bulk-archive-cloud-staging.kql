@@ -1,0 +1,22 @@
+// Title    : Bulk Archive Creation Followed by Unapproved Transfer Utility
+// ID       : caf792d3-223c-428c-9c74-8befd8a2e1a1
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.exfiltration, attack.collection
+// Source   : detections/exfiltration/bulk-archive-cloud-staging.yml
+let Lookback = 24h;
+let ApprovedBackupHosts = dynamic([]); // Exclude sanctioned backup/migration servers
+let Staging = DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where DeviceName !in~ (ApprovedBackupHosts)
+| where FileName in~ ("7z.exe", "rar.exe")
+  and ProcessCommandLine has_any (" a ", "\\Temp\\", "\\ProgramData\\", "\\Users\\Public\\")
+| project StageTime = Timestamp, DeviceId, DeviceName, AccountName, StageCmd = ProcessCommandLine;
+let Transfer = DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ ("rclone.exe", "megacmd.exe", "winscp.exe", "filezilla.exe")
+| project TransferTime = Timestamp, DeviceId, TransferTool = FileName, TransferCmd = ProcessCommandLine;
+Staging
+| join kind=inner Transfer on DeviceId
+| where TransferTime between (StageTime .. (StageTime + 60m))
+| project StageTime, TransferTime, DeviceName, AccountName, TransferTool, StageCmd, TransferCmd
+| order by TransferTime desc

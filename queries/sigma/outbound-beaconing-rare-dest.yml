@@ -1,0 +1,24 @@
+title: Periodic Low-Jitter Outbound Beaconing to Rare External IP
+id: 88f957f5-5833-4cb0-a228-66d001fa0e57
+status: experimental
+description: Detects repetitive outbound connections from an endpoint to a single
+  rare external IP and port with low inter-arrival timing variance, indicative of
+  automated C2 beaconing.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.command-and-control
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection_ext:
+    dst_ip|exists: true
+    conn_count|gte: 20
+  condition: selection_ext
+falsepositives:
+- Enterprise telemetry, heartbeat agents, VPN keep-alives, or SaaS desktop sync clients
+- Automated monitoring or API polling scripts running on servers
+level: high

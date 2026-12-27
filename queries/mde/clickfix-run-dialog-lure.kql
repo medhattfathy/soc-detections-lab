@@ -1,0 +1,17 @@
+// Title    : User-Assisted Script Launch via Run Dialog (ClickFix Pattern)
+// ID       : bd93b9f6-a286-4032-8931-5b61d9c2d17f
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.initial-access, attack.execution
+// Source   : detections/execution/clickfix-run-dialog-lure.yml
+let Lookback = 24h;
+let Interpreters = dynamic(["powershell.exe", "pwsh.exe", "cmd.exe", "mshta.exe"]);
+let Signals = dynamic(["http://", "https://", "iex", "irm", "curl", "DownloadString", "-w hidden", "encodedcommand"]);
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where InitiatingProcessFileName =~ "explorer.exe"
+| where FileName in~ (Interpreters)
+| where ProcessCommandLine has_any (Signals)
+| extend ReferencedUrl = extract(@"https?://[^\s""']+", 0, ProcessCommandLine)
+| project Timestamp, DeviceName, AccountName, FileName, ProcessCommandLine, ReferencedUrl,
+          ProcessIntegrityLevel, InitiatingProcessCommandLine
+| order by Timestamp desc

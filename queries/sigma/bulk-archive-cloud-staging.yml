@@ -1,0 +1,37 @@
+title: Bulk Archive Creation Followed by Unapproved Transfer Utility
+id: caf792d3-223c-428c-9c74-8befd8a2e1a1
+status: experimental
+description: Identifies execution of archive staging tools in sensitive or temporary
+  locations correlated with outbound cloud-sync or transfer utilities commonly seen
+  in data staging and exfiltration.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.exfiltration
+- attack.collection
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_transfer:
+    Image|endswith:
+    - \rclone.exe
+    - \megacmd.exe
+    - \winscp.exe
+    - \filezilla.exe
+  selection_archive:
+    Image|endswith:
+    - \7z.exe
+    - \rar.exe
+    CommandLine|contains:
+    - ' a '
+    - \Temp\
+    - \ProgramData\
+    - \Users\Public\
+  condition: selection_transfer or selection_archive
+falsepositives:
+- Authorized IT backup/migration tasks moving large datasets to approved cloud storage
+- Users running sanctioned file-transfer clients during documented data-transfer requests
+level: high

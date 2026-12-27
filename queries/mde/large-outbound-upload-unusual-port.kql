@@ -1,0 +1,21 @@
+// Title    : Large Outbound Upload to External IP on Non-Standard Port
+// ID       : 11357dea-6934-49c6-a934-80a30adbe5db
+// Severity : high | Status: test | Domain: network
+// Tags     : attack.exfiltration
+// Source   : detections/exfiltration/large-outbound-upload-unusual-port.yml
+// Microsoft Sentinel CommonSecurityLog (FortiGate) or Firewall logs
+let Lookback = 24h;
+let UploadThresholdMB = 500;
+let ApprovedBackupIPs = dynamic([]); // Add sanctioned backup/DR destination IPs
+CommonSecurityLog
+| where TimeGenerated > ago(Lookback)
+| where DeviceVendor == "Fortinet"
+| where DestinationIP !in (ApprovedBackupIPs)
+| where not (ipv4_is_private(DestinationIP))
+| where DestinationPort !in (80, 443, 25, 587)
+| summarize TotalSentMB = round(sum(tolong(SentBytes)) / 1048576.0, 1),
+            TotalRecvMB = round(sum(tolong(ReceivedBytes)) / 1048576.0, 1),
+            Sessions = count()
+    by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 1h)
+| where TotalSentMB >= UploadThresholdMB
+| order by TotalSentMB desc

@@ -1,0 +1,83 @@
+title: Bulk Archive Creation Followed by Unapproved Transfer Utility
+id: caf792d3-223c-428c-9c74-8befd8a2e1a1
+status: experimental
+description: Identifies execution of archive staging tools in sensitive or temporary locations correlated with outbound cloud-sync or transfer utilities commonly seen in data staging and exfiltration.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: high
+domain: endpoint
+noise_profile: medium
+response_sla: 15m
+tags:
+  - attack.exfiltration
+  - attack.collection
+data_sources:
+  - process_creation
+  - network_connection
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_transfer:
+    Image|endswith:
+      - '\rclone.exe'
+      - '\megacmd.exe'
+      - '\winscp.exe'
+      - '\filezilla.exe'
+  selection_archive:
+    Image|endswith:
+      - '\7z.exe'
+      - '\rar.exe'
+    CommandLine|contains:
+      - ' a '
+      - '\Temp\'
+      - '\ProgramData\'
+      - '\Users\Public\'
+  condition: selection_transfer or selection_archive
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let ApprovedBackupHosts = dynamic([]); // Exclude sanctioned backup/migration servers
+    let Staging = DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where DeviceName !in~ (ApprovedBackupHosts)
+    | where FileName in~ ("7z.exe", "rar.exe")
+      and ProcessCommandLine has_any (" a ", "\\Temp\\", "\\ProgramData\\", "\\Users\\Public\\")
+    | project StageTime = Timestamp, DeviceId, DeviceName, AccountName, StageCmd = ProcessCommandLine;
+    let Transfer = DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where FileName in~ ("rclone.exe", "megacmd.exe", "winscp.exe", "filezilla.exe")
+    | project TransferTime = Timestamp, DeviceId, TransferTool = FileName, TransferCmd = ProcessCommandLine;
+    Staging
+    | join kind=inner Transfer on DeviceId
+    | where TransferTime between (StageTime .. (StageTime + 60m))
+    | project StageTime, TransferTime, DeviceName, AccountName, TransferTool, StageCmd, TransferCmd
+    | order by TransferTime desc
+  crowdstrike: |
+    #event_simpleName=ProcessRollup2
+    | ImageFileName=/\\(rclone|megacmd|winscp|filezilla)\.exe$/i
+      OR (ImageFileName=/\\(7z|rar)\.exe$/i AND CommandLine=/(\s-?a\s|\\Temp\\|\\ProgramData\\|\\Users\\Public\\)/i)
+    | groupBy([ComputerName, UserName], function=[count(as=Events), count(field=ImageFileName, distinct=true, as=DistinctTools), collect([ImageFileName, CommandLine], limit=10)], span=60m)
+    | DistinctTools >= 2
+    | sort(Events, order=desc)
+  fortisiem: |
+    -- Correlate staging archive + outbound transfer tool on the same host within 60 minutes
+    phEventCategory = 4
+      AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+      AND procName IN ("7z.exe","rar.exe","rclone.exe","megacmd.exe","winscp.exe","filezilla.exe")
+    GROUP BY hostName, user
+    CONDITION: DISTINCT(procName) >= 2 WITHIN 60 MINUTE
+falsepositives:
+  - Authorized IT backup/migration tasks moving large datasets to approved cloud storage
+  - Users running sanctioned file-transfer clients during documented data-transfer requests
+tuning_notes:
+  - Exclude approved backup servers and dedicated transfer service accounts with documented destinations.
+  - Enrich with firewall/proxy upload byte volume to reduce noise on single-tool hits.
+triage_steps:
+  - Check outbound destination domains/IPs and total uploaded byte volume from proxy or firewall logs.
+  - Inspect archive file path, size, and whether password-protection flags were used.
+  - Verify business justification with the asset owner and check for preceding discovery or credential-access alerts.
+containment:
+  - Block unauthorized cloud/file-transfer destinations, suspend affected account tokens, and isolate confirmed staging hosts.
+references: []

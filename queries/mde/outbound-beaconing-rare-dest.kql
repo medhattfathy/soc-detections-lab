@@ -1,0 +1,34 @@
+// Title    : Periodic Low-Jitter Outbound Beaconing to Rare External IP
+// ID       : 88f957f5-5833-4cb0-a228-66d001fa0e57
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.command-and-control
+// Source   : detections/command-and-control/outbound-beaconing-rare-dest.yml
+let Lookback = 24h;
+let MinConnections = 20;
+let MaxHostsForRarity = 3;
+let ConnStats = DeviceNetworkEvents
+| where Timestamp > ago(Lookback)
+| where RemoteIPType == "Public"
+| where RemotePort !in (53, 123) // Ignore DNS/NTP background traffic
+| sort by DeviceId asc, RemoteIP asc, RemotePort asc, Timestamp asc
+| extend DeltaSec = iif(
+    DeviceId == prev(DeviceId) and RemoteIP == prev(RemoteIP) and RemotePort == prev(RemotePort),
+    datetime_diff("second", Timestamp, prev(Timestamp)),
+    long(null)
+  )
+| where isnotnull(DeltaSec) and DeltaSec between (5 .. 3600)
+| summarize ConnCount = count(), AvgDelta = avg(DeltaSec), StdDelta = stdev(DeltaSec),
+            ProcessList = make_set(InitiatingProcessFileName, 5)
+    by DeviceId, DeviceName, RemoteIP, RemotePort
+| where ConnCount >= MinConnections and AvgDelta > 0
+| extend JitterRatio = StdDelta / AvgDelta
+| where JitterRatio < 0.25;
+let RareDest = DeviceNetworkEvents
+| where Timestamp > ago(Lookback) and RemoteIPType == "Public"
+| summarize HostCount = dcount(DeviceId) by RemoteIP
+| where HostCount <= MaxHostsForRarity;
+ConnStats
+| join kind=inner RareDest on RemoteIP
+| project DeviceName, RemoteIP, RemotePort, HostCount, ConnCount,
+          AvgDeltaSec = round(AvgDelta, 1), JitterRatio = round(JitterRatio, 3), ProcessList
+| order by JitterRatio asc, ConnCount desc

@@ -1,0 +1,17 @@
+// Title    : Built-in System Utility Performing Remote URL Execution
+// ID       : 13b44b47-0504-4dd7-9d27-e948287ea223
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.execution, attack.defense-evasion
+// Source   : detections/execution/suspicious-lolbin-network-exec.yml
+let Lookback = 24h;
+let LolBins = dynamic(["certutil.exe", "bitsadmin.exe", "mshta.exe", "regsvr32.exe", "rundll32.exe"]);
+let ApprovedInternalHosts = dynamic([]); // Internal PKI / CRL / WSUS hosts
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ (LolBins)
+| where ProcessCommandLine has_any ("http://", "https://", "urlcache", "/transfer")
+| where not (ProcessCommandLine has_any (ApprovedInternalHosts))
+| extend ReferencedUrl = extract(@"https?://[^\s""']+", 0, ProcessCommandLine)
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName,
+          FileName, ProcessCommandLine, ReferencedUrl, ProcessIntegrityLevel, SHA256
+| order by Timestamp desc

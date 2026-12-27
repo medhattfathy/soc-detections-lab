@@ -1,0 +1,75 @@
+title: Anomalous Access or Dumping Activity Targeting LSASS
+id: 1bc749ad-d7e6-442e-93c0-8c7b7134d705
+status: experimental
+description: Detects suspicious processes attempting to dump or read memory from the Local Security Authority Subsystem Service (lsass.exe), a high-signal indicator of credential access.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: critical
+domain: endpoint
+noise_profile: low
+response_sla: 10m
+tags:
+  - attack.credential-access
+data_sources:
+  - process_creation
+  - process_access
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_cmd:
+    CommandLine|contains:
+      - 'lsass'
+  selection_indicators:
+    CommandLine|contains:
+      - 'minidump'
+      - 'procdump'
+      - 'comsvcs'
+      - 'sekurlsa'
+      - 'full'
+  condition: selection_cmd and selection_indicators
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let AllowedSigners = dynamic(["MsMpEng.exe", "csagent.exe", "CSFalconService.exe", "svchost.exe", "taskmgr.exe"]);
+    let CmdDump = DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where ProcessCommandLine has "lsass" and ProcessCommandLine has_any ("minidump", "procdump", "comsvcs", "sekurlsa")
+    | project Timestamp, DeviceName, AccountName, Source = "CommandLine", Actor = FileName, Detail = ProcessCommandLine, SHA256;
+    let MemAccess = DeviceEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType in ("LsassMemoryAccess", "OpenProcessApiCall")
+    | where InitiatingProcessFileName !in~ (AllowedSigners)
+    | where FileName =~ "lsass.exe" or tostring(AdditionalFields) has "lsass"
+    | project Timestamp, DeviceName, AccountName, Source = ActionType, Actor = InitiatingProcessFileName, Detail = InitiatingProcessCommandLine, SHA256 = InitiatingProcessSHA256;
+    union CmdDump, MemAccess
+    | order by Timestamp desc
+  crowdstrike: |
+    (#event_simpleName=ProcessRollup2 AND CommandLine=/lsass/i AND CommandLine=/(minidump|procdump|comsvcs|sekurlsa)/i)
+      OR (#event_simpleName=LsassHandleOpen AND !in(field="SourceProcessName", values=["CSFalconService.exe","MsMpEng.exe","svchost.exe"], ignoreCase=true))
+    | select([@timestamp, ComputerName, UserName, #event_simpleName, SourceProcessName, ImageFileName, CommandLine, SHA256HashData])
+    | sort(@timestamp, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND (
+        (eventType IN ("Win-Sysmon-1", "Win-Security-4688") AND cmdLine CONTAIN "lsass"
+          AND (cmdLine CONTAIN "minidump" OR cmdLine CONTAIN "procdump" OR cmdLine CONTAIN "comsvcs" OR cmdLine CONTAIN "sekurlsa"))
+        OR (eventType = "Win-Sysmon-10" AND destProcName ENDSWITH "lsass.exe"
+          AND srcProcName NOT IN ("MsMpEng.exe","CSFalconService.exe","svchost.exe"))
+      )
+    GROUP BY hostName, user, procName, cmdLine
+    CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE
+falsepositives:
+  - Authorized troubleshooting dumps captured by IT support with documented change tickets
+  - Endpoint protection, vulnerability scanners, or monitoring agents inspecting OS processes
+tuning_notes:
+  - Validate vendor-signed EDR and OS exclusions by signer certificate and canonical path, not filename alone.
+  - Require change-ticket verification before suppressing any manual dump activity.
+triage_steps:
+  - Determine whether the event originated from an approved maintenance ticket or unexpected interactive session.
+  - Check for newly created dump files, archive creation, or outbound transfers within 30 minutes.
+  - Review recent privileged logons and lateral movement attempts from the same host or account.
+containment:
+  - Immediately isolate the endpoint, treat exposed accounts on that host as potentially compromised, and initiate credential rotation.
+references: []

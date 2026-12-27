@@ -1,0 +1,38 @@
+title: Anomalous Active Directory Reconnaissance Command Burst
+id: 55f4a18f-2878-4126-97fa-ca430aae1b2b
+status: test
+description: Detects a short-window burst of multiple built-in directory and privilege
+  enumeration commands from a single host and user, suggesting post-compromise discovery.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.discovery
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_cmd:
+    Image|endswith:
+    - \net.exe
+    - \net1.exe
+    - \nltest.exe
+    - \dsquery.exe
+    - \whoami.exe
+    - \quser.exe
+  selection_args:
+    CommandLine|contains:
+    - domain admins
+    - enterprise admins
+    - /domain
+    - domain_trusts
+    - dclist
+    - /all
+    - /groups
+  condition: selection_cmd and selection_args
+falsepositives:
+- IT helpdesk troubleshooting scripts, logon diagnostic scripts, or onboarding inventory
+  jobs
+- Authorized red/purple team assessments
+level: medium

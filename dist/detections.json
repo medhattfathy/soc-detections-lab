@@ -1,0 +1,971 @@
+{
+  "schema_version": 2,
+  "count": 14,
+  "rules": [
+    {
+      "path": "detections/credential-access/suspicious-lsass-access.yml",
+      "slug": "suspicious-lsass-access",
+      "tactic": "credential-access",
+      "title": "Anomalous Access or Dumping Activity Targeting LSASS",
+      "id": "1bc749ad-d7e6-442e-93c0-8c7b7134d705",
+      "status": "experimental",
+      "description": "Detects suspicious processes attempting to dump or read memory from the Local Security Authority Subsystem Service (lsass.exe), a high-signal indicator of credential access.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "process_creation",
+        "process_access"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_cmd": {
+          "CommandLine|contains": [
+            "lsass"
+          ]
+        },
+        "selection_indicators": {
+          "CommandLine|contains": [
+            "minidump",
+            "procdump",
+            "comsvcs",
+            "sekurlsa",
+            "full"
+          ]
+        },
+        "condition": "selection_cmd and selection_indicators"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet AllowedSigners = dynamic([\"MsMpEng.exe\", \"csagent.exe\", \"CSFalconService.exe\", \"svchost.exe\", \"taskmgr.exe\"]);\nlet CmdDump = DeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where ProcessCommandLine has \"lsass\" and ProcessCommandLine has_any (\"minidump\", \"procdump\", \"comsvcs\", \"sekurlsa\")\n| project Timestamp, DeviceName, AccountName, Source = \"CommandLine\", Actor = FileName, Detail = ProcessCommandLine, SHA256;\nlet MemAccess = DeviceEvents\n| where Timestamp > ago(Lookback)\n| where ActionType in (\"LsassMemoryAccess\", \"OpenProcessApiCall\")\n| where InitiatingProcessFileName !in~ (AllowedSigners)\n| where FileName =~ \"lsass.exe\" or tostring(AdditionalFields) has \"lsass\"\n| project Timestamp, DeviceName, AccountName, Source = ActionType, Actor = InitiatingProcessFileName, Detail = InitiatingProcessCommandLine, SHA256 = InitiatingProcessSHA256;\nunion CmdDump, MemAccess\n| order by Timestamp desc\n",
+        "crowdstrike": "(#event_simpleName=ProcessRollup2 AND CommandLine=/lsass/i AND CommandLine=/(minidump|procdump|comsvcs|sekurlsa)/i)\n  OR (#event_simpleName=LsassHandleOpen AND !in(field=\"SourceProcessName\", values=[\"CSFalconService.exe\",\"MsMpEng.exe\",\"svchost.exe\"], ignoreCase=true))\n| select([@timestamp, ComputerName, UserName, #event_simpleName, SourceProcessName, ImageFileName, CommandLine, SHA256HashData])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND (\n    (eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\") AND cmdLine CONTAIN \"lsass\"\n      AND (cmdLine CONTAIN \"minidump\" OR cmdLine CONTAIN \"procdump\" OR cmdLine CONTAIN \"comsvcs\" OR cmdLine CONTAIN \"sekurlsa\"))\n    OR (eventType = \"Win-Sysmon-10\" AND destProcName ENDSWITH \"lsass.exe\"\n      AND srcProcName NOT IN (\"MsMpEng.exe\",\"CSFalconService.exe\",\"svchost.exe\"))\n  )\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized troubleshooting dumps captured by IT support with documented change tickets",
+        "Endpoint protection, vulnerability scanners, or monitoring agents inspecting OS processes"
+      ],
+      "tuning_notes": [
+        "Validate vendor-signed EDR and OS exclusions by signer certificate and canonical path, not filename alone.",
+        "Require change-ticket verification before suppressing any manual dump activity."
+      ],
+      "triage_steps": [
+        "Determine whether the event originated from an approved maintenance ticket or unexpected interactive session.",
+        "Check for newly created dump files, archive creation, or outbound transfers within 30 minutes.",
+        "Review recent privileged logons and lateral movement attempts from the same host or account."
+      ],
+      "containment": [
+        "Immediately isolate the endpoint, treat exposed accounts on that host as potentially compromised, and initiate credential rotation."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/initial-access/vpn-password-spray-success.yml",
+      "slug": "vpn-password-spray-success",
+      "tactic": "initial-access",
+      "title": "VPN or Identity Password Spraying Followed by Successful Sign-In",
+      "id": "6594fab0-b9c9-4b9d-91c0-02c0df7b5351",
+      "status": "test",
+      "description": "Detects a single external source IP generating failed authentication attempts across multiple distinct user accounts followed by a successful login within a short time window.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "critical",
+      "domain": "identity",
+      "noise_profile": "low",
+      "response_sla": "10m",
+      "tags": [
+        "attack.initial-access",
+        "attack.credential-access"
+      ],
+      "data_sources": [
+        "vpn_auth",
+        "entra_signin"
+      ],
+      "logsource": {
+        "category": "authentication",
+        "product": "azure"
+      },
+      "detection": {
+        "selection_fail": {
+          "ResultType": "failed"
+        },
+        "selection_success": {
+          "ResultType": "success"
+        },
+        "condition": "selection_fail and selection_success"
+      },
+      "platform_queries": {
+        "mde": "// Microsoft Sentinel / Entra ID SigninLogs correlation\nlet Lookback = 24h;\nlet MinFailedUsers = 8;\nlet Failures = SigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType != \"0\"\n| summarize FailCount = count(), FailedUsers = dcount(UserPrincipalName),\n            FirstFail = min(TimeGenerated), LastFail = max(TimeGenerated)\n    by IPAddress, bin(TimeGenerated, 15m)\n| where FailedUsers >= MinFailedUsers;\nlet Successes = SigninLogs\n| where TimeGenerated > ago(Lookback)\n| where ResultType == \"0\"\n| project SuccessTime = TimeGenerated, IPAddress, UserPrincipalName, AppDisplayName,\n          Country = tostring(LocationDetails.countryOrRegion), AuthDetails = tostring(AuthenticationRequirement);\nFailures\n| join kind=inner Successes on IPAddress\n| where SuccessTime between (FirstFail .. (LastFail + 30m))\n| project FirstFail, LastFail, SuccessTime, IPAddress, Country, FailedUsers, FailCount,\n          CompromisedUser = UserPrincipalName, AppDisplayName, AuthDetails\n| order by SuccessTime desc\n",
+        "crowdstrike": "// Falcon Identity / Next-Gen SIEM sign-in correlation\n#event_simpleName=/(UserLogonFailed|UserLogon|IdpAuthEvent)/\n| groupBy([RemoteAddressIP4], function=[\n    count(condition=Result=\"failure\", as=FailCount),\n    count(field=UserName, distinct=true, condition=Result=\"failure\", as=DistinctFailedUsers),\n    collect([UserName], condition=Result=\"success\", limit=10, as=SucceededUsers)\n  ], span=30m)\n| DistinctFailedUsers >= 8 AND FailCount >= 10\n| array:length(\"SucceededUsers\") >= 1\n| sort(FailCount, order=desc)\n",
+        "fortisiem": "-- FortiGate SSL-VPN / IPSec VPN authentication spray + success correlation\nphEventCategory = 2\n  AND eventType IN (\"FortiGate-vpn-ssl-login-fail\", \"FortiGate-vpn-ssl-login-ok\", \"FortiGate-auth-fail\", \"FortiGate-auth-logon\")\nGROUP BY srcIpAddr\nCONDITION: DISTINCT(user WHERE status=\"fail\") >= 8\n  AND COUNT(WHERE status=\"success\") >= 1\n  WITHIN 30 MINUTE\n"
+      },
+      "falsepositives": [
+        "NAT gateways or branch office egress IPs shared by many users experiencing expired passwords or SSO loops"
+      ],
+      "tuning_notes": [
+        "Exclude verified corporate egress/NAT IP ranges only after validating MFA enforcement.",
+        "Lower `MinFailedUsers` threshold for privileged VPN portals or accounts without phishing-resistant MFA."
+      ],
+      "triage_steps": [
+        "Verify the source IP reputation, ASN, and geolocation against the succeeding user's normal login history.",
+        "Check whether MFA was satisfied and inspect subsequent VPN traffic, mailbox access, or sign-in sessions.",
+        "Confirm with the user whether the successful login was intentional."
+      ],
+      "containment": [
+        "Block the spraying source IP at FortiGate/WAF, reset the affected user's password, and revoke all active sessions/tokens."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/command-and-control/outbound-beaconing-rare-dest.yml",
+      "slug": "outbound-beaconing-rare-dest",
+      "tactic": "command-and-control",
+      "title": "Periodic Low-Jitter Outbound Beaconing to Rare External IP",
+      "id": "88f957f5-5833-4cb0-a228-66d001fa0e57",
+      "status": "experimental",
+      "description": "Detects repetitive outbound connections from an endpoint to a single rare external IP and port with low inter-arrival timing variance, indicative of automated C2 beaconing.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.command-and-control"
+      ],
+      "data_sources": [
+        "network_connection",
+        "firewall_traffic"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection_ext": {
+          "dst_ip|exists": true,
+          "conn_count|gte": 20
+        },
+        "condition": "selection_ext"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet MinConnections = 20;\nlet MaxHostsForRarity = 3;\nlet ConnStats = DeviceNetworkEvents\n| where Timestamp > ago(Lookback)\n| where RemoteIPType == \"Public\"\n| where RemotePort !in (53, 123) // Ignore DNS/NTP background traffic\n| sort by DeviceId asc, RemoteIP asc, RemotePort asc, Timestamp asc\n| extend DeltaSec = iif(\n    DeviceId == prev(DeviceId) and RemoteIP == prev(RemoteIP) and RemotePort == prev(RemotePort),\n    datetime_diff(\"second\", Timestamp, prev(Timestamp)),\n    long(null)\n  )\n| where isnotnull(DeltaSec) and DeltaSec between (5 .. 3600)\n| summarize ConnCount = count(), AvgDelta = avg(DeltaSec), StdDelta = stdev(DeltaSec),\n            ProcessList = make_set(InitiatingProcessFileName, 5)\n    by DeviceId, DeviceName, RemoteIP, RemotePort\n| where ConnCount >= MinConnections and AvgDelta > 0\n| extend JitterRatio = StdDelta / AvgDelta\n| where JitterRatio < 0.25;\nlet RareDest = DeviceNetworkEvents\n| where Timestamp > ago(Lookback) and RemoteIPType == \"Public\"\n| summarize HostCount = dcount(DeviceId) by RemoteIP\n| where HostCount <= MaxHostsForRarity;\nConnStats\n| join kind=inner RareDest on RemoteIP\n| project DeviceName, RemoteIP, RemotePort, HostCount, ConnCount,\n          AvgDeltaSec = round(AvgDelta, 1), JitterRatio = round(JitterRatio, 3), ProcessList\n| order by JitterRatio asc, ConnCount desc\n",
+        "crowdstrike": "#event_simpleName=NetworkConnectIP4\n| RemoteAddressIP4!=/^(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.|127\\.)/\n| RemotePort!=53 AND RemotePort!=123\n| groupBy([ComputerName, RemoteAddressIP4, RemotePort], function=[count(as=ConnCount), count(field=ContextBaseFileName, as=ProcHits), collect([ContextBaseFileName], limit=5)], span=24h)\n| ConnCount >= 20\n| sort(ConnCount, order=desc)\n",
+        "fortisiem": "-- FortiGate outbound traffic: periodic hits to rare external destination\nphEventCategory = 3\n  AND eventType IN (\"FortiGate-traffic-forward-accept\", \"FortiGate-traffic-allowed\")\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\n  AND destPort NOT IN (53, 123)\nGROUP BY srcIpAddr, destIpAddr, destPort\nCONDITION: COUNT(*) >= 20 AND DISTINCT(srcIpAddr) <= 3 WITHIN 1 HOUR\n"
+      },
+      "falsepositives": [
+        "Enterprise telemetry, heartbeat agents, VPN keep-alives, or SaaS desktop sync clients",
+        "Automated monitoring or API polling scripts running on servers"
+      ],
+      "tuning_notes": [
+        "Exclude verified vendor CDN/telemetry ASNs and known SaaS heartbeat endpoints.",
+        "Use `JitterRatio < 0.25` together with low fleet prevalence (`HostCount <= 3`) to surface high-signal hits."
+      ],
+      "triage_steps": [
+        "Identify the initiating binary, signature status, and command line on the endpoint.",
+        "Enrich the destination IP/domain reputation, WHOIS/ASN age, and TLS certificate metadata.",
+        "Review outbound/inbound byte consistency and correlate with recent initial-access events."
+      ],
+      "containment": [
+        "Block confirmed C2 destinations at FortiGate/proxy and isolate the beaconing host for investigation."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/defense-evasion/security-tool-tampering.yml",
+      "slug": "security-tool-tampering",
+      "tactic": "defense-evasion",
+      "title": "Endpoint Security Control or Audit Logging Tampering",
+      "id": "b79c50bb-7a3d-4375-b7e6-74c7887a9cbf",
+      "status": "test",
+      "description": "Detects command-line attempts to disable endpoint antivirus protections, add broad Defender exclusions, or clear Windows event logs to evade detection.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "process_creation",
+        "security_log_status"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_defender": {
+          "CommandLine|contains": [
+            "DisableRealtimeMonitoring",
+            "DisableBehaviorMonitoring",
+            "DisableIOAVProtection",
+            "Add-MpPreference"
+          ]
+        },
+        "selection_logs": {
+          "CommandLine|contains": [
+            "wevtutil",
+            "Clear-EventLog"
+          ]
+        },
+        "selection_clear_flag": {
+          "CommandLine|contains": [
+            " cl ",
+            "Clear-EventLog"
+          ]
+        },
+        "condition": "selection_defender or (selection_logs and selection_clear_flag)"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet TamperProc = DeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where ProcessCommandLine has_any (\"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\", \"DisableIOAVProtection\", \"Clear-EventLog\")\n   or (FileName =~ \"wevtutil.exe\" and ProcessCommandLine has \" cl \")\n   or (ProcessCommandLine has \"Add-MpPreference\" and ProcessCommandLine has_any (\"ExclusionPath\", \"ExclusionProcess\"))\n| extend TamperCategory = case(\n    ProcessCommandLine has_any (\"Clear-EventLog\", \" cl \"), \"LogClearing\",\n    ProcessCommandLine has \"Add-MpPreference\", \"ExclusionModification\",\n    \"ProtectionDisabled\"\n  )\n| project Timestamp, DeviceName, AccountName, TamperCategory, InitiatingProcessFileName, FileName, ProcessCommandLine;\nTamperProc\n| order by Timestamp desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| CommandLine=/(DisableRealtimeMonitoring|DisableBehaviorMonitoring|DisableIOAVProtection|Clear-EventLog)/i\n  OR (ImageFileName=/\\\\wevtutil\\.exe$/i AND CommandLine=/\\scl\\s/i)\n  OR (CommandLine=/Add-MpPreference/i AND CommandLine=/(ExclusionPath|ExclusionProcess)/i)\n| select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND (\n    eventType IN (\"Win-Security-1102\", \"Win-System-104\")\n    OR (eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\") AND (\n      cmdLine CONTAIN \"DisableRealtimeMonitoring\" OR cmdLine CONTAIN \"DisableBehaviorMonitoring\"\n      OR cmdLine CONTAIN \"Clear-EventLog\" OR (procName ENDSWITH \"wevtutil.exe\" AND cmdLine CONTAIN \" cl \")\n    ))\n  )\nGROUP BY hostName, user, eventType, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Approved endpoint migration scripts replacing legacy antivirus tooling",
+        "Automated lab/sandbox teardown scripts on non-production systems"
+      ],
+      "tuning_notes": [
+        "Restrict exclusions to non-production OU/host groups or specific change-controlled automation accounts.",
+        "Pair with tamper-protection telemetry and separate log-cleared alerts from policy-update events."
+      ],
+      "triage_steps": [
+        "Confirm whether a change ticket or security-agent migration is active on the affected device.",
+        "Inspect preceding process lineage to verify who triggered the tampering command and from where.",
+        "Check SIEM/EDR heartbeat continuity to confirm whether logging stopped after the event."
+      ],
+      "containment": [
+        "Restore security protections immediately, isolate the host if unauthorized, and investigate for follow-on activity."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/execution/suspicious-lolbin-network-exec.yml",
+      "slug": "suspicious-lolbin-network-exec",
+      "tactic": "execution",
+      "title": "Built-in System Utility Performing Remote URL Execution",
+      "id": "13b44b47-0504-4dd7-9d27-e948287ea223",
+      "status": "test",
+      "description": "Identifies built-in Windows binaries invoked with remote URL arguments to fetch or execute content outside standard software deployment workflows.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.execution",
+        "attack.defense-evasion"
+      ],
+      "data_sources": [
+        "process_creation",
+        "file_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_bin": {
+          "Image|endswith": [
+            "\\certutil.exe",
+            "\\bitsadmin.exe",
+            "\\mshta.exe",
+            "\\regsvr32.exe",
+            "\\rundll32.exe"
+          ]
+        },
+        "selection_url": {
+          "CommandLine|contains": [
+            "http://",
+            "https://",
+            "urlcache",
+            "/transfer"
+          ]
+        },
+        "condition": "selection_bin and selection_url"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet LolBins = dynamic([\"certutil.exe\", \"bitsadmin.exe\", \"mshta.exe\", \"regsvr32.exe\", \"rundll32.exe\"]);\nlet ApprovedInternalHosts = dynamic([]); // Internal PKI / CRL / WSUS hosts\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName in~ (LolBins)\n| where ProcessCommandLine has_any (\"http://\", \"https://\", \"urlcache\", \"/transfer\")\n| where not (ProcessCommandLine has_any (ApprovedInternalHosts))\n| extend ReferencedUrl = extract(@\"https?://[^\\s\"\"']+\", 0, ProcessCommandLine)\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName,\n          FileName, ProcessCommandLine, ReferencedUrl, ProcessIntegrityLevel, SHA256\n| order by Timestamp desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| ImageFileName=/\\\\(certutil|bitsadmin|mshta|regsvr32|rundll32)\\.exe$/i\n| CommandLine=/(https?:\\/\\/|urlcache|\\/transfer)/i\n| regex(field=\"CommandLine\", regex=\"(?<ReferencedUrl>https?://[^\\\\s\\\"']+)\", strict=false)\n| select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, ReferencedUrl, CommandLine])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"certutil.exe\",\"bitsadmin.exe\",\"mshta.exe\",\"regsvr32.exe\",\"rundll32.exe\")\n  AND (cmdLine CONTAIN \"http://\" OR cmdLine CONTAIN \"https://\" OR cmdLine CONTAIN \"urlcache\" OR cmdLine CONTAIN \"/transfer\")\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Legitimate certificate CRL/OCSP updates or approved IT software distribution jobs",
+        "Endpoint management agents using built-in transfer utilities against internal update servers"
+      ],
+      "tuning_notes": [
+        "Baseline and exclude known internal PKI/update hostnames strictly for `certutil.exe` and `bitsadmin.exe`.",
+        "Keep alerts enabled for any external IP literal or rare newly registered domain."
+      ],
+      "triage_steps": [
+        "Check reputation and ownership of the referenced URL or domain.",
+        "Inspect files written shortly after execution in user profile, `Temp`, or `ProgramData` directories.",
+        "Confirm whether the invoking user normally performs administrative maintenance on that host."
+      ],
+      "containment": [
+        "Block malicious destination domains/IPs at firewall and web proxy, then isolate confirmed affected hosts."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/execution/suspicious-script-host-execution.yml",
+      "slug": "suspicious-script-host-execution",
+      "tactic": "execution",
+      "title": "Suspicious Script Host Execution from Office or Browser Parent",
+      "id": "4c4f224e-fc1e-425c-b343-6470a0f055b3",
+      "status": "test",
+      "description": "Detects script interpreters spawned by Office applications or web browsers with hidden window, encoded argument, or remote URL indicators, commonly tied to initial access lures.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.execution",
+        "attack.initial-access"
+      ],
+      "data_sources": [
+        "process_creation",
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_parent": {
+          "ParentImage|endswith": [
+            "\\winword.exe",
+            "\\excel.exe",
+            "\\powerpnt.exe",
+            "\\outlook.exe",
+            "\\msedge.exe",
+            "\\chrome.exe",
+            "\\firefox.exe"
+          ]
+        },
+        "selection_child": {
+          "Image|endswith": [
+            "\\powershell.exe",
+            "\\pwsh.exe",
+            "\\wscript.exe",
+            "\\cscript.exe",
+            "\\mshta.exe"
+          ]
+        },
+        "selection_flags": {
+          "CommandLine|contains": [
+            "-enc",
+            "-encodedcommand",
+            "-w hidden",
+            "-windowstyle hidden",
+            "http://",
+            "https://"
+          ]
+        },
+        "condition": "selection_parent and selection_child and selection_flags"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Parents = dynamic([\"winword.exe\", \"excel.exe\", \"powerpnt.exe\", \"outlook.exe\", \"msedge.exe\", \"chrome.exe\", \"firefox.exe\"]);\nlet ScriptHosts = dynamic([\"powershell.exe\", \"pwsh.exe\", \"wscript.exe\", \"cscript.exe\", \"mshta.exe\"]);\nlet ApprovedCmdPatterns = dynamic([]); // Add signed corporate helper paths here\nlet Hits = DeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where InitiatingProcessFileName in~ (Parents)\n| where FileName in~ (ScriptHosts)\n| where ProcessCommandLine has_any (\"-enc\", \"-encodedcommand\", \"hidden\", \"http://\", \"https://\")\n| where not (ProcessCommandLine has_any (ApprovedCmdPatterns))\n| project ProcTime = Timestamp, DeviceId, DeviceName, AccountName,\n          Parent = InitiatingProcessFileName, ParentCmd = InitiatingProcessCommandLine,\n          FileName, FolderPath, ProcessCommandLine, ProcessId, SHA256;\nHits\n| join kind=leftouter (\n    DeviceNetworkEvents\n    | where Timestamp > ago(Lookback)\n    | project NetTime = Timestamp, DeviceId, InitiatingProcessId, RemoteIP, RemotePort, RemoteUrl\n  ) on DeviceId, $left.ProcessId == $right.InitiatingProcessId\n| where isnull(NetTime) or NetTime between (ProcTime .. (ProcTime + 10m))\n| project ProcTime, DeviceName, AccountName, Parent, FileName, ProcessCommandLine, RemoteIP, RemoteUrl, RemotePort, SHA256\n| order by ProcTime desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| in(field=\"ParentBaseFileName\", values=[\"winword.exe\",\"excel.exe\",\"powerpnt.exe\",\"outlook.exe\",\"msedge.exe\",\"chrome.exe\",\"firefox.exe\"], ignoreCase=true)\n| ImageFileName=/\\\\(powershell|pwsh|wscript|cscript|mshta)\\.exe$/i\n| CommandLine=/(-enc|encodedcommand|-w\\s+hidden|-windowstyle\\s+hidden|https?:\\/\\/)/i\n| select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND parentProcName IN (\"winword.exe\",\"excel.exe\",\"powerpnt.exe\",\"outlook.exe\",\"msedge.exe\",\"chrome.exe\",\"firefox.exe\")\n  AND procName IN (\"powershell.exe\",\"pwsh.exe\",\"wscript.exe\",\"cscript.exe\",\"mshta.exe\")\n  AND (cmdLine CONTAIN \"-enc\" OR cmdLine CONTAIN \"encodedcommand\" OR cmdLine CONTAIN \"hidden\" OR cmdLine CONTAIN \"http://\" OR cmdLine CONTAIN \"https://\")\nGROUP BY hostName, user, parentProcName, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Enterprise add-ins or approved browser automation extensions invoking helper scripts",
+        "Developer workstations launching signed local tooling from IDE or documentation links"
+      ],
+      "tuning_notes": [
+        "Exclude only signed corporate helper scripts by full path, hash, and specific parent application.",
+        "Consider separate severity tiers for Office-spawned vs. browser-spawned script hosts."
+      ],
+      "triage_steps": [
+        "Decode any obfuscated or Base64 arguments in an isolated environment to determine intent.",
+        "Correlate recent email delivery, browser download, or document open events for the same user and host.",
+        "Check outbound network connections and child processes created within 15 minutes after execution."
+      ],
+      "containment": [
+        "Isolate the endpoint if unauthorized execution or external payload retrieval is confirmed.",
+        "Reset user credentials and revoke active sessions if suspicious downloads or credential prompts occurred."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/execution/clickfix-run-dialog-lure.yml",
+      "slug": "clickfix-run-dialog-lure",
+      "tactic": "execution",
+      "title": "User-Assisted Script Launch via Run Dialog (ClickFix Pattern)",
+      "id": "bd93b9f6-a286-4032-8931-5b61d9c2d17f",
+      "status": "experimental",
+      "description": "Detects script interpreters or remote-fetch utilities launched directly by explorer.exe with HTTP/URL or obfuscation indicators, consistent with fake CAPTCHA / clipboard-to-shell lures.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.initial-access",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "process_creation",
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_parent": {
+          "ParentImage|endswith": [
+            "\\explorer.exe"
+          ]
+        },
+        "selection_child": {
+          "Image|endswith": [
+            "\\powershell.exe",
+            "\\pwsh.exe",
+            "\\cmd.exe",
+            "\\mshta.exe",
+            "\\conhost.exe"
+          ]
+        },
+        "selection_remote": {
+          "CommandLine|contains": [
+            "http://",
+            "https://",
+            "iex",
+            "irm",
+            "curl",
+            "DownloadString",
+            "-w hidden"
+          ]
+        },
+        "condition": "selection_parent and selection_child and selection_remote"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Interpreters = dynamic([\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"mshta.exe\"]);\nlet Signals = dynamic([\"http://\", \"https://\", \"iex\", \"irm\", \"curl\", \"DownloadString\", \"-w hidden\", \"encodedcommand\"]);\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where InitiatingProcessFileName =~ \"explorer.exe\"\n| where FileName in~ (Interpreters)\n| where ProcessCommandLine has_any (Signals)\n| extend ReferencedUrl = extract(@\"https?://[^\\s\"\"']+\", 0, ProcessCommandLine)\n| project Timestamp, DeviceName, AccountName, FileName, ProcessCommandLine, ReferencedUrl,\n          ProcessIntegrityLevel, InitiatingProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| ParentBaseFileName=/^explorer\\.exe$/i\n| ImageFileName=/\\\\(powershell|pwsh|cmd|mshta)\\.exe$/i\n| CommandLine=/(https?:\\/\\/|\\biex\\b|\\birm\\b|\\bcurl\\b|DownloadString|-w\\s+hidden|encodedcommand)/i\n| regex(field=\"CommandLine\", regex=\"(?<ReferencedUrl>https?://[^\\\\s\\\"']+)\", strict=false)\n| select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, ReferencedUrl, CommandLine])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND parentProcName ENDSWITH \"explorer.exe\"\n  AND procName IN (\"powershell.exe\",\"pwsh.exe\",\"cmd.exe\",\"mshta.exe\")\n  AND (cmdLine CONTAIN \"http://\" OR cmdLine CONTAIN \"https://\" OR cmdLine CONTAIN \"DownloadString\" OR cmdLine CONTAIN \"irm \" OR cmdLine CONTAIN \"iex \")\nGROUP BY hostName, user, procName, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Developers or IT engineers manually running one-liner installer commands from Win+R or Start"
+      ],
+      "tuning_notes": [
+        "Allow-list known internal setup URLs or signed developer bootstrap scripts only by exact domain.",
+        "Raise priority when preceded within 2 minutes by browser activity to newly visited or rare domains."
+      ],
+      "triage_steps": [
+        "Confirm with the user whether they were prompted to paste a verification command into the Run dialog.",
+        "Check browser history and network proxy logs for the domain/URL visited immediately before execution.",
+        "Inspect child processes, dropped files, and credential/browser-store access within 30 minutes."
+      ],
+      "containment": [
+        "Isolate the endpoint immediately if a lure is confirmed; reset user credentials and revoke browser sessions."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/exfiltration/bulk-archive-cloud-staging.yml",
+      "slug": "bulk-archive-cloud-staging",
+      "tactic": "exfiltration",
+      "title": "Bulk Archive Creation Followed by Unapproved Transfer Utility",
+      "id": "caf792d3-223c-428c-9c74-8befd8a2e1a1",
+      "status": "experimental",
+      "description": "Identifies execution of archive staging tools in sensitive or temporary locations correlated with outbound cloud-sync or transfer utilities commonly seen in data staging and exfiltration.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "medium",
+      "response_sla": "15m",
+      "tags": [
+        "attack.exfiltration",
+        "attack.collection"
+      ],
+      "data_sources": [
+        "process_creation",
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_transfer": {
+          "Image|endswith": [
+            "\\rclone.exe",
+            "\\megacmd.exe",
+            "\\winscp.exe",
+            "\\filezilla.exe"
+          ]
+        },
+        "selection_archive": {
+          "Image|endswith": [
+            "\\7z.exe",
+            "\\rar.exe"
+          ],
+          "CommandLine|contains": [
+            " a ",
+            "\\Temp\\",
+            "\\ProgramData\\",
+            "\\Users\\Public\\"
+          ]
+        },
+        "condition": "selection_transfer or selection_archive"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedBackupHosts = dynamic([]); // Exclude sanctioned backup/migration servers\nlet Staging = DeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where DeviceName !in~ (ApprovedBackupHosts)\n| where FileName in~ (\"7z.exe\", \"rar.exe\")\n  and ProcessCommandLine has_any (\" a \", \"\\\\Temp\\\\\", \"\\\\ProgramData\\\\\", \"\\\\Users\\\\Public\\\\\")\n| project StageTime = Timestamp, DeviceId, DeviceName, AccountName, StageCmd = ProcessCommandLine;\nlet Transfer = DeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName in~ (\"rclone.exe\", \"megacmd.exe\", \"winscp.exe\", \"filezilla.exe\")\n| project TransferTime = Timestamp, DeviceId, TransferTool = FileName, TransferCmd = ProcessCommandLine;\nStaging\n| join kind=inner Transfer on DeviceId\n| where TransferTime between (StageTime .. (StageTime + 60m))\n| project StageTime, TransferTime, DeviceName, AccountName, TransferTool, StageCmd, TransferCmd\n| order by TransferTime desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| ImageFileName=/\\\\(rclone|megacmd|winscp|filezilla)\\.exe$/i\n  OR (ImageFileName=/\\\\(7z|rar)\\.exe$/i AND CommandLine=/(\\s-?a\\s|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\)/i)\n| groupBy([ComputerName, UserName], function=[count(as=Events), count(field=ImageFileName, distinct=true, as=DistinctTools), collect([ImageFileName, CommandLine], limit=10)], span=60m)\n| DistinctTools >= 2\n| sort(Events, order=desc)\n",
+        "fortisiem": "-- Correlate staging archive + outbound transfer tool on the same host within 60 minutes\nphEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"7z.exe\",\"rar.exe\",\"rclone.exe\",\"megacmd.exe\",\"winscp.exe\",\"filezilla.exe\")\nGROUP BY hostName, user\nCONDITION: DISTINCT(procName) >= 2 WITHIN 60 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized IT backup/migration tasks moving large datasets to approved cloud storage",
+        "Users running sanctioned file-transfer clients during documented data-transfer requests"
+      ],
+      "tuning_notes": [
+        "Exclude approved backup servers and dedicated transfer service accounts with documented destinations.",
+        "Enrich with firewall/proxy upload byte volume to reduce noise on single-tool hits."
+      ],
+      "triage_steps": [
+        "Check outbound destination domains/IPs and total uploaded byte volume from proxy or firewall logs.",
+        "Inspect archive file path, size, and whether password-protection flags were used.",
+        "Verify business justification with the asset owner and check for preceding discovery or credential-access alerts."
+      ],
+      "containment": [
+        "Block unauthorized cloud/file-transfer destinations, suspend affected account tokens, and isolate confirmed staging hosts."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/exfiltration/large-outbound-upload-unusual-port.yml",
+      "slug": "large-outbound-upload-unusual-port",
+      "tactic": "exfiltration",
+      "title": "Large Outbound Upload to External IP on Non-Standard Port",
+      "id": "11357dea-6934-49c6-a934-80a30adbe5db",
+      "status": "test",
+      "description": "Detects unusually high outbound data volume from an internal host to an external destination over non-standard ports or outside sanctioned backup destinations, signaling potential exfiltration.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "network",
+      "noise_profile": "medium",
+      "response_sla": "20m",
+      "tags": [
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "firewall_traffic",
+        "network_connection"
+      ],
+      "logsource": {
+        "category": "network_connection",
+        "product": "firewall"
+      },
+      "detection": {
+        "selection_upload": {
+          "sent_bytes|gte": 524288000
+        },
+        "condition": "selection_upload"
+      },
+      "platform_queries": {
+        "mde": "// Microsoft Sentinel CommonSecurityLog (FortiGate) or Firewall logs\nlet Lookback = 24h;\nlet UploadThresholdMB = 500;\nlet ApprovedBackupIPs = dynamic([]); // Add sanctioned backup/DR destination IPs\nCommonSecurityLog\n| where TimeGenerated > ago(Lookback)\n| where DeviceVendor == \"Fortinet\"\n| where DestinationIP !in (ApprovedBackupIPs)\n| where not (ipv4_is_private(DestinationIP))\n| where DestinationPort !in (80, 443, 25, 587)\n| summarize TotalSentMB = round(sum(tolong(SentBytes)) / 1048576.0, 1),\n            TotalRecvMB = round(sum(tolong(ReceivedBytes)) / 1048576.0, 1),\n            Sessions = count()\n    by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 1h)\n| where TotalSentMB >= UploadThresholdMB\n| order by TotalSentMB desc\n",
+        "crowdstrike": "// Falcon LogScale ingested FortiGate / NetFlow telemetry\n(#Vendor=\"fortinet\" OR #event_simpleName=NetworkConnectIP4)\n| destIpAddr!=/^(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.)/\n| destPort!=80 AND destPort!=443\n| groupBy([srcIpAddr, destIpAddr, destPort], function=[sum(sentBytes, as=TotalSentBytes), count(as=Sessions)], span=1h)\n| TotalSentBytes >= 524288000\n| sort(TotalSentBytes, order=desc)\n",
+        "fortisiem": "-- FortiGate high-volume egress on non-standard port (500 MB threshold)\nphEventCategory = 3\n  AND reptVendor = \"Fortinet\"\n  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)\n  AND destPort NOT IN (80, 443, 25, 587)\nGROUP BY srcIpAddr, destIpAddr, destPort\nCONDITION: SUM(sentBytes) >= 524288000 WITHIN 1 HOUR\n"
+      },
+      "falsepositives": [
+        "Approved SFTP/backup transfers, media uploads, or replication traffic to external DR sites",
+        "Large software artifact pushes from CI/CD build runners"
+      ],
+      "tuning_notes": [
+        "Allow-list sanctioned backup servers, DR IPs, and known SFTP destinations tightly by `(srcIpAddr, destIpAddr, destPort)` tuple.",
+        "Consider adding a second rule covering ports `80/443` for unknown/newly seen cloud storage destinations with high upload-to-download ratio."
+      ],
+      "triage_steps": [
+        "Identify the source host owner, role, and initiating process from EDR telemetry (MDE / CrowdStrike).",
+        "Verify destination IP/domain reputation and whether the upload ratio is abnormal relative to historical baseline.",
+        "Check for preceding archive staging (`7z`, `rar`) or credential/discovery alerts on the same host."
+      ],
+      "containment": [
+        "Block unauthorized egress destination at FortiGate, preserve flow logs, and isolate the source host if exfiltration is confirmed."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/lateral-movement/remote-service-execution.yml",
+      "slug": "remote-service-execution",
+      "tactic": "lateral-movement",
+      "title": "Remote Service Creation for Potential Lateral Movement",
+      "id": "c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43",
+      "status": "experimental",
+      "description": "Detects creation or configuration of services using remote-administration patterns or execution from administrative shares outside authorized IT management systems.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "endpoint",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.lateral-movement",
+        "attack.persistence"
+      ],
+      "data_sources": [
+        "process_creation",
+        "service_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_tool": {
+          "Image|endswith": [
+            "\\sc.exe",
+            "\\psexec.exe",
+            "\\psexec64.exe",
+            "\\psexesvc.exe"
+          ]
+        },
+        "selection_remote": {
+          "CommandLine|contains": [
+            "\\\\\\\\",
+            "create",
+            "ADMIN$",
+            "C$"
+          ]
+        },
+        "condition": "selection_tool and selection_remote"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet ApprovedJumpHosts = dynamic([]); // Add bastion / patch-management hostnames\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where DeviceName !in~ (ApprovedJumpHosts)\n| where (FileName =~ \"sc.exe\" and ProcessCommandLine has \"\\\\\\\\\" and ProcessCommandLine has \"create\")\n   or FileName in~ (\"psexec.exe\", \"psexec64.exe\", \"psexesvc.exe\")\n   or ProcessCommandLine has_any (\"ADMIN$\", \"\\\\C$\\\\\")\n| extend TargetHost = extract(@\"\\\\\\\\([A-Za-z0-9\\.\\-]+)\", 1, ProcessCommandLine)\n| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp),\n            EventCount = count(), TargetHosts = make_set(TargetHost, 20),\n            Commands = make_set(ProcessCommandLine, 10)\n    by DeviceName, AccountName, FileName\n| order by array_length(TargetHosts) desc, LastSeen desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| (ImageFileName=/\\\\sc\\.exe$/i AND CommandLine=/\\\\\\\\/i AND CommandLine=/create/i)\n  OR ImageFileName=/\\\\(psexec|psexec64|psexesvc)\\.exe$/i\n  OR CommandLine=/(ADMIN\\$|\\\\C\\$\\\\)/i\n| regex(field=\"CommandLine\", regex=\"\\\\\\\\\\\\\\\\(?<TargetHost>[A-Za-z0-9\\\\.\\\\-]+)\", strict=false)\n| groupBy([ComputerName, UserName, ImageFileName], function=[count(as=Events), collect([TargetHost, CommandLine], limit=15)])\n| sort(Events, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\", \"Win-Security-7045\", \"Win-System-7045\")\n  AND (\n    (procName ENDSWITH \"sc.exe\" AND cmdLine CONTAIN \"\\\\\\\\\" AND cmdLine CONTAIN \"create\")\n    OR procName IN (\"psexec.exe\",\"psexec64.exe\",\"psexesvc.exe\")\n    OR cmdLine CONTAIN \"ADMIN$\" OR cmdLine CONTAIN \"\\\\C$\\\\\"\n  )\nGROUP BY hostName, user, srcIpAddr\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Authorized remote software deployment, patch management, or Windows admin jump-host activity",
+        "Troubleshooting by server administrators using approved remote tooling"
+      ],
+      "tuning_notes": [
+        "Maintain a scoped allow-list of approved management/jump-host source IPs and service accounts.",
+        "Monitor separately for fan-out patterns (one source host reaching multiple targets rapidly)."
+      ],
+      "triage_steps": [
+        "Identify the source host/IP and authenticating account tied to the remote service event.",
+        "Confirm whether the service binary path points to a signed, approved tool or an unexpected executable.",
+        "Hunt across sibling endpoints for the same source IP, account, or service name in a 1-hour window."
+      ],
+      "containment": [
+        "Block unauthorized source-to-target lateral paths, disable compromised accounts, and isolate affected endpoints."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/suspicious-inbox-forwarding-rule.yml",
+      "slug": "suspicious-inbox-forwarding-rule",
+      "tactic": "persistence",
+      "title": "Suspicious Mailbox Forwarding or Hiding Inbox Rule Created",
+      "id": "e9fd6957-84c6-4123-9237-80e0c38580c2",
+      "status": "experimental",
+      "description": "Detects creation or modification of mailbox inbox rules that forward mail externally, redirect messages, or delete/move security-related emails, commonly seen after account compromise.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "high",
+      "domain": "cloud",
+      "noise_profile": "low",
+      "response_sla": "15m",
+      "tags": [
+        "attack.persistence",
+        "attack.exfiltration"
+      ],
+      "data_sources": [
+        "m365_audit"
+      ],
+      "logsource": {
+        "category": "audit",
+        "product": "m365"
+      },
+      "detection": {
+        "selection_action": {
+          "Operation": [
+            "New-InboxRule",
+            "Set-InboxRule",
+            "Set-Mailbox"
+          ]
+        },
+        "selection_behavior": {
+          "Parameters|contains": [
+            "ForwardTo",
+            "ForwardAsAttachmentTo",
+            "RedirectTo",
+            "DeleteMessage",
+            "MoveToFolder",
+            "RSS Subscriptions"
+          ]
+        },
+        "condition": "selection_action and selection_behavior"
+      },
+      "platform_queries": {
+        "mde": "// MDE / Defender XDR CloudAppEvents (Exchange Online)\nlet Lookback = 24h;\nlet Ops = dynamic([\"New-InboxRule\", \"Set-InboxRule\", \"Set-Mailbox\", \"Enable-InboxRule\"]);\nlet RiskyParams = dynamic([\"ForwardTo\", \"ForwardAsAttachmentTo\", \"RedirectTo\", \"DeleteMessage\", \"MoveToFolder\", \"RSS Subscriptions\"]);\nCloudAppEvents\n| where Timestamp > ago(Lookback)\n| where Application == \"Microsoft Exchange Online\"\n| where ActionType in (Ops)\n| extend Params = tostring(RawEventData.Parameters)\n| where Params has_any (RiskyParams)\n| project Timestamp, AccountDisplayName, AccountId, ActionType, IPAddress, CountryCode, UserAgent, Params\n| order by Timestamp desc\n",
+        "crowdstrike": "// Falcon Next-Gen SIEM / M365 SaaS audit logs\n#Vendor=\"microsoft\" AND (#event.module=\"office365\" OR Workload=\"Exchange\")\n| in(field=\"Operation\", values=[\"New-InboxRule\",\"Set-InboxRule\",\"Set-Mailbox\",\"Enable-InboxRule\"], ignoreCase=true)\n| Parameters=/(ForwardTo|ForwardAsAttachmentTo|RedirectTo|DeleteMessage|MoveToFolder|RSS Subscriptions)/i\n| select([@timestamp, UserId, Operation, ClientIP, Parameters])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"O365-Exchange-New-InboxRule\", \"O365-Exchange-Set-InboxRule\", \"O365-Exchange-Set-Mailbox\")\n  AND (rawEventMsg CONTAIN \"ForwardTo\" OR rawEventMsg CONTAIN \"ForwardAsAttachmentTo\"\n    OR rawEventMsg CONTAIN \"RedirectTo\" OR rawEventMsg CONTAIN \"DeleteMessage\" OR rawEventMsg CONTAIN \"MoveToFolder\")\nGROUP BY user, srcIpAddr, eventType\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Users setting up approved out-of-office or personal organization rules moving newsletters to folders",
+        "Service accounts legitimately routing shared mailbox traffic to internal ticketing systems"
+      ],
+      "tuning_notes": [
+        "Exclude approved internal forwarding domains and verified ticketing mailboxes.",
+        "Prioritize rules created from anomalous IPs, new countries, or combined with suspicious sign-ins."
+      ],
+      "triage_steps": [
+        "Inspect the exact rule conditions, target external email address, and whether messages are marked read/deleted.",
+        "Review sign-in logs for the same user 24 hours before rule creation for AiTM, impossible travel, or MFA anomalies.",
+        "Check outbound sent messages for signs of internal or vendor-targeted phishing."
+      ],
+      "containment": [
+        "Disable the malicious inbox rule, revoke user sessions and refresh tokens, reset password, and notify affected contacts."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/discovery/anomalous-ad-recon-burst.yml",
+      "slug": "anomalous-ad-recon-burst",
+      "tactic": "discovery",
+      "title": "Anomalous Active Directory Reconnaissance Command Burst",
+      "id": "55f4a18f-2878-4126-97fa-ca430aae1b2b",
+      "status": "test",
+      "description": "Detects a short-window burst of multiple built-in directory and privilege enumeration commands from a single host and user, suggesting post-compromise discovery.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.discovery"
+      ],
+      "data_sources": [
+        "process_creation"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_cmd": {
+          "Image|endswith": [
+            "\\net.exe",
+            "\\net1.exe",
+            "\\nltest.exe",
+            "\\dsquery.exe",
+            "\\whoami.exe",
+            "\\quser.exe"
+          ]
+        },
+        "selection_args": {
+          "CommandLine|contains": [
+            "domain admins",
+            "enterprise admins",
+            "/domain",
+            "domain_trusts",
+            "dclist",
+            "/all",
+            "/groups"
+          ]
+        },
+        "condition": "selection_cmd and selection_args"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet Window = 5m;\nlet MinDistinctTools = 3;\nlet MinCommands = 6;\nlet ReconTools = dynamic([\"net.exe\", \"net1.exe\", \"nltest.exe\", \"dsquery.exe\", \"whoami.exe\", \"quser.exe\"]);\nlet ApprovedAccounts = dynamic([]); // Add read-only inventory accounts\nDeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName in~ (ReconTools)\n| where AccountName !in~ (ApprovedAccounts)\n| where ProcessCommandLine has_any (\"domain admins\", \"enterprise admins\", \"/domain\", \"domain_trusts\", \"dclist\", \"/all\", \"/groups\")\n| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp),\n            DistinctTools = dcount(FileName), CmdCount = count(),\n            Tools = make_set(FileName), Commands = make_set(ProcessCommandLine, 12)\n    by bin(Timestamp, Window), DeviceName, AccountName, InitiatingProcessFileName\n| where DistinctTools >= MinDistinctTools or CmdCount >= MinCommands\n| order by CmdCount desc, LastSeen desc\n",
+        "crowdstrike": "#event_simpleName=ProcessRollup2\n| ImageFileName=/\\\\(net|net1|nltest|dsquery|whoami|quser)\\.exe$/i\n| CommandLine=/(domain admins|enterprise admins|\\/domain|domain_trusts|dclist|\\/all|\\/groups)/i\n| groupBy([ComputerName, UserName], function=[count(as=CmdCount), count(field=ImageFileName, distinct=true, as=DistinctTools), collect([CommandLine], limit=12)], span=5m)\n| DistinctTools >= 3 OR CmdCount >= 6\n| sort(CmdCount, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\")\n  AND procName IN (\"net.exe\",\"net1.exe\",\"nltest.exe\",\"dsquery.exe\",\"whoami.exe\",\"quser.exe\")\n  AND (cmdLine CONTAIN \"domain admins\" OR cmdLine CONTAIN \"enterprise admins\" OR cmdLine CONTAIN \"/domain\"\n    OR cmdLine CONTAIN \"domain_trusts\" OR cmdLine CONTAIN \"dclist\" OR cmdLine CONTAIN \"/all\" OR cmdLine CONTAIN \"/groups\")\nGROUP BY hostName, user\nCONDITION: DISTINCT(procName) >= 3 OR COUNT(*) >= 6 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "IT helpdesk troubleshooting scripts, logon diagnostic scripts, or onboarding inventory jobs",
+        "Authorized red/purple team assessments"
+      ],
+      "tuning_notes": [
+        "Exclude known read-only inventory scripts by parent script path and dedicated automation account.",
+        "Tune the distinct-tool threshold per environment size (stricter for standard user workstations)."
+      ],
+      "triage_steps": [
+        "Check whether the user account belongs to IT/AD administration or a standard business role.",
+        "Review parent process lineage to distinguish interactive shell usage from standard GPO/logon scripts.",
+        "Pivot for subsequent remote authentication, SMB access, or credential-access events within 30 minutes."
+      ],
+      "containment": [
+        "Contact the user/owner to validate if unexpected; escalate to host isolation and account review if unauthorized."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/registry-run-key-writable-path.yml",
+      "slug": "registry-run-key-writable-path",
+      "tactic": "persistence",
+      "title": "Registry Run Key Persistence Pointing to Writable Path or Script",
+      "id": "205bfad6-d351-4424-87b3-d0e7402d3d50",
+      "status": "test",
+      "description": "Detects modifications to Windows Run or RunOnce registry persistence keys referencing user-writable folders or script engines outside approved installer paths.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.persistence"
+      ],
+      "data_sources": [
+        "registry_event"
+      ],
+      "logsource": {
+        "category": "registry_set",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_key": {
+          "TargetObject|contains": [
+            "\\CurrentVersion\\Run",
+            "\\CurrentVersion\\RunOnce"
+          ]
+        },
+        "selection_value": {
+          "Details|contains": [
+            "\\AppData\\",
+            "\\Temp\\",
+            "\\ProgramData\\",
+            "\\Users\\Public\\",
+            "powershell",
+            "wscript",
+            "cscript",
+            "mshta"
+          ]
+        },
+        "condition": "selection_key and selection_value"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet RunKeys = dynamic([\"\\\\CurrentVersion\\\\Run\", \"\\\\CurrentVersion\\\\RunOnce\"]);\nlet RiskyPaths = dynamic([\"\\\\AppData\\\\\", \"\\\\Temp\\\\\", \"\\\\ProgramData\\\\\", \"\\\\Users\\\\Public\\\\\", \"powershell\", \"wscript\", \"cscript\", \"mshta\"]);\nlet ApprovedVendors = dynamic([\"OneDrive\", \"Teams\", \"Slack\", \"Zoom\", \"Chrome\", \"Edge\"]);\nDeviceRegistryEvents\n| where Timestamp > ago(Lookback)\n| where ActionType == \"RegistryValueSet\"\n| where RegistryKey has_any (RunKeys)\n| where RegistryValueData has_any (RiskyPaths)\n| where not (RegistryValueData has_any (ApprovedVendors) and InitiatingProcessSignatureStatus == \"Signed\")\n| project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName,\n          RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine\n| order by Timestamp desc\n",
+        "crowdstrike": "#event_simpleName=/(AsepValueUpdate|RegGenericValueUpdate)/\n| RegObjectName=/\\\\CurrentVersion\\\\Run(Once)?/i\n| RegStringValue=/(\\\\AppData\\\\|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\|powershell|wscript|cscript|mshta)/i\n| !RegStringValue=/(OneDrive|Teams|Slack|Zoom)/i\n| select([@timestamp, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND eventType IN (\"Win-Sysmon-13\", \"Win-Security-4657\")\n  AND regKey CONTAIN \"\\\\CurrentVersion\\\\Run\"\n  AND (regValue CONTAIN \"\\\\AppData\\\\\" OR regValue CONTAIN \"\\\\Temp\\\\\" OR regValue CONTAIN \"\\\\ProgramData\\\\\"\n    OR regValue CONTAIN \"\\\\Users\\\\Public\\\\\" OR regValue CONTAIN \"powershell\" OR regValue CONTAIN \"mshta\")\nGROUP BY hostName, user, regKey, regValue\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "User-scoped installers (e.g., chat clients, updaters) registering per-user autostart entries",
+        "Approved login helper scripts deployed via software management"
+      ],
+      "tuning_notes": [
+        "Require unsigned initiator or non-standard path before escalating per-user Run key changes.",
+        "Suppress known vendor updaters only when tied to expected signed executable paths."
+      ],
+      "triage_steps": [
+        "Check the referenced file's digital signature, hash reputation, and creation timestamp.",
+        "Correlate the initiating process with recent downloads, email attachments, or script executions.",
+        "Search fleet-wide for the same `RegistryValueName` or referenced binary path to detect spread."
+      ],
+      "containment": [
+        "Remove unauthorized Run key entries after collecting forensic evidence and quarantine the target binary."
+      ],
+      "references": []
+    },
+    {
+      "path": "detections/persistence/scheduled-task-suspicious-action.yml",
+      "slug": "scheduled-task-suspicious-action",
+      "tactic": "persistence",
+      "title": "Suspicious Scheduled Task Pointing to Script or User-Writable Path",
+      "id": "ebc72f42-d318-49b4-803b-039761ce5e89",
+      "status": "test",
+      "description": "Detects scheduled tasks configured to execute script interpreters or binaries stored in user-writable staging directories, indicating potential persistence.",
+      "author": "Medhat Fathy (0xmedhat)",
+      "date": "2026-12-27",
+      "modified": "2026-12-27",
+      "level": "medium",
+      "domain": "endpoint",
+      "noise_profile": "medium",
+      "response_sla": "30m",
+      "tags": [
+        "attack.persistence",
+        "attack.execution"
+      ],
+      "data_sources": [
+        "process_creation",
+        "scheduled_task"
+      ],
+      "logsource": {
+        "category": "process_creation",
+        "product": "windows"
+      },
+      "detection": {
+        "selection_tool": {
+          "Image|endswith": [
+            "\\schtasks.exe"
+          ]
+        },
+        "selection_action": {
+          "CommandLine|contains": [
+            "/create"
+          ]
+        },
+        "selection_target": {
+          "CommandLine|contains": [
+            "powershell",
+            "wscript",
+            "cscript",
+            "mshta",
+            "\\AppData\\",
+            "\\Temp\\",
+            "\\ProgramData\\",
+            "\\Users\\Public\\"
+          ]
+        },
+        "condition": "selection_tool and selection_action and selection_target"
+      },
+      "platform_queries": {
+        "mde": "let Lookback = 24h;\nlet SuspiciousTargets = dynamic([\"powershell\", \"wscript\", \"cscript\", \"mshta\", \"\\\\AppData\\\\\", \"\\\\Temp\\\\\", \"\\\\ProgramData\\\\\", \"\\\\Users\\\\Public\\\\\"]);\nlet TaskProc = DeviceProcessEvents\n| where Timestamp > ago(Lookback)\n| where FileName =~ \"schtasks.exe\" and ProcessCommandLine has \"/create\"\n| where ProcessCommandLine has_any (SuspiciousTargets)\n| project Timestamp, DeviceName, AccountName, Source = \"Process\", InitiatingProcessFileName, Detail = ProcessCommandLine;\nlet TaskEvent = DeviceEvents\n| where Timestamp > ago(Lookback)\n| where ActionType == \"ScheduledTaskCreated\"\n| where AdditionalFields has_any (SuspiciousTargets)\n| project Timestamp, DeviceName, AccountName, Source = \"TaskEvent\", InitiatingProcessFileName, Detail = tostring(AdditionalFields);\nunion TaskProc, TaskEvent\n| order by Timestamp desc\n",
+        "crowdstrike": "(#event_simpleName=ProcessRollup2 AND ImageFileName=/\\\\schtasks\\.exe$/i AND CommandLine=/\\/create/i AND CommandLine=/(powershell|wscript|cscript|mshta|\\\\AppData\\\\|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\)/i)\n  OR (#event_simpleName=ScheduledTaskRegistered AND TaskExecCommand=/(powershell|wscript|cscript|mshta|\\\\AppData\\\\|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\)/i)\n| select([@timestamp, ComputerName, UserName, #event_simpleName, ParentBaseFileName, CommandLine, TaskName, TaskExecCommand])\n| sort(@timestamp, order=desc)\n",
+        "fortisiem": "phEventCategory = 4\n  AND (\n    (eventType IN (\"Win-Sysmon-1\", \"Win-Security-4688\") AND procName ENDSWITH \"schtasks.exe\" AND cmdLine CONTAIN \"/create\")\n    OR eventType = \"Win-Security-4698\"\n  )\n  AND (cmdLine CONTAIN \"powershell\" OR cmdLine CONTAIN \"wscript\" OR cmdLine CONTAIN \"cscript\" OR cmdLine CONTAIN \"mshta\"\n    OR cmdLine CONTAIN \"\\\\AppData\\\\\" OR cmdLine CONTAIN \"\\\\Temp\\\\\" OR cmdLine CONTAIN \"\\\\ProgramData\\\\\" OR cmdLine CONTAIN \"\\\\Users\\\\Public\\\\\")\nGROUP BY hostName, user, cmdLine\nCONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE\n"
+      },
+      "falsepositives": [
+        "Software installers and IT management scripts creating legitimate maintenance tasks",
+        "Authorized PowerShell health-check or backup automation running under service accounts"
+      ],
+      "tuning_notes": [
+        "Exclude approved task names combined with exact signed script paths and expected service accounts.",
+        "Prioritize tasks created outside change windows or executed with elevated privileges."
+      ],
+      "triage_steps": [
+        "Retrieve the full task XML/action definition, trigger schedule, and run-as account.",
+        "Inspect the target script or executable signature, hash, and file creation timestamp.",
+        "Search fleet-wide telemetry for the same task name or target file hash to gauge scope."
+      ],
+      "containment": [
+        "Disable or remove unauthorized scheduled tasks only after capturing artifacts for forensic review."
+      ],
+      "references": []
+    }
+  ]
+}

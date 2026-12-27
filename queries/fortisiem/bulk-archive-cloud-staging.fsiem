@@ -1,0 +1,11 @@
+-- Title    : Bulk Archive Creation Followed by Unapproved Transfer Utility
+-- ID       : caf792d3-223c-428c-9c74-8befd8a2e1a1
+-- Severity : high | Status: experimental | Domain: endpoint
+-- Tags     : attack.exfiltration, attack.collection
+-- Source   : detections/exfiltration/bulk-archive-cloud-staging.yml
+-- Correlate staging archive + outbound transfer tool on the same host within 60 minutes
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND procName IN ("7z.exe","rar.exe","rclone.exe","megacmd.exe","winscp.exe","filezilla.exe")
+GROUP BY hostName, user
+CONDITION: DISTINCT(procName) >= 2 WITHIN 60 MINUTE

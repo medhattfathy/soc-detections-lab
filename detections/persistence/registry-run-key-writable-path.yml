@@ -1,0 +1,77 @@
+title: Registry Run Key Persistence Pointing to Writable Path or Script
+id: 205bfad6-d351-4424-87b3-d0e7402d3d50
+status: test
+description: Detects modifications to Windows Run or RunOnce registry persistence keys referencing user-writable folders or script engines outside approved installer paths.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: medium
+domain: endpoint
+noise_profile: medium
+response_sla: 30m
+tags:
+  - attack.persistence
+data_sources:
+  - registry_event
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection_key:
+    TargetObject|contains:
+      - '\CurrentVersion\Run'
+      - '\CurrentVersion\RunOnce'
+  selection_value:
+    Details|contains:
+      - '\AppData\'
+      - '\Temp\'
+      - '\ProgramData\'
+      - '\Users\Public\'
+      - 'powershell'
+      - 'wscript'
+      - 'cscript'
+      - 'mshta'
+  condition: selection_key and selection_value
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let RunKeys = dynamic(["\\CurrentVersion\\Run", "\\CurrentVersion\\RunOnce"]);
+    let RiskyPaths = dynamic(["\\AppData\\", "\\Temp\\", "\\ProgramData\\", "\\Users\\Public\\", "powershell", "wscript", "cscript", "mshta"]);
+    let ApprovedVendors = dynamic(["OneDrive", "Teams", "Slack", "Zoom", "Chrome", "Edge"]);
+    DeviceRegistryEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType == "RegistryValueSet"
+    | where RegistryKey has_any (RunKeys)
+    | where RegistryValueData has_any (RiskyPaths)
+    | where not (RegistryValueData has_any (ApprovedVendors) and InitiatingProcessSignatureStatus == "Signed")
+    | project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName,
+              RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine
+    | order by Timestamp desc
+  crowdstrike: |
+    #event_simpleName=/(AsepValueUpdate|RegGenericValueUpdate)/
+    | RegObjectName=/\\CurrentVersion\\Run(Once)?/i
+    | RegStringValue=/(\\AppData\\|\\Temp\\|\\ProgramData\\|\\Users\\Public\\|powershell|wscript|cscript|mshta)/i
+    | !RegStringValue=/(OneDrive|Teams|Slack|Zoom)/i
+    | select([@timestamp, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName])
+    | sort(@timestamp, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND eventType IN ("Win-Sysmon-13", "Win-Security-4657")
+      AND regKey CONTAIN "\\CurrentVersion\\Run"
+      AND (regValue CONTAIN "\\AppData\\" OR regValue CONTAIN "\\Temp\\" OR regValue CONTAIN "\\ProgramData\\"
+        OR regValue CONTAIN "\\Users\\Public\\" OR regValue CONTAIN "powershell" OR regValue CONTAIN "mshta")
+    GROUP BY hostName, user, regKey, regValue
+    CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE
+falsepositives:
+  - User-scoped installers (e.g., chat clients, updaters) registering per-user autostart entries
+  - Approved login helper scripts deployed via software management
+tuning_notes:
+  - Require unsigned initiator or non-standard path before escalating per-user Run key changes.
+  - Suppress known vendor updaters only when tied to expected signed executable paths.
+triage_steps:
+  - Check the referenced file's digital signature, hash reputation, and creation timestamp.
+  - Correlate the initiating process with recent downloads, email attachments, or script executions.
+  - Search fleet-wide for the same `RegistryValueName` or referenced binary path to detect spread.
+containment:
+  - Remove unauthorized Run key entries after collecting forensic evidence and quarantine the target binary.
+references: []

@@ -1,0 +1,18 @@
+// Title    : Registry Run Key Persistence Pointing to Writable Path or Script
+// ID       : 205bfad6-d351-4424-87b3-d0e7402d3d50
+// Severity : medium | Status: test | Domain: endpoint
+// Tags     : attack.persistence
+// Source   : detections/persistence/registry-run-key-writable-path.yml
+let Lookback = 24h;
+let RunKeys = dynamic(["\\CurrentVersion\\Run", "\\CurrentVersion\\RunOnce"]);
+let RiskyPaths = dynamic(["\\AppData\\", "\\Temp\\", "\\ProgramData\\", "\\Users\\Public\\", "powershell", "wscript", "cscript", "mshta"]);
+let ApprovedVendors = dynamic(["OneDrive", "Teams", "Slack", "Zoom", "Chrome", "Edge"]);
+DeviceRegistryEvents
+| where Timestamp > ago(Lookback)
+| where ActionType == "RegistryValueSet"
+| where RegistryKey has_any (RunKeys)
+| where RegistryValueData has_any (RiskyPaths)
+| where not (RegistryValueData has_any (ApprovedVendors) and InitiatingProcessSignatureStatus == "Signed")
+| project Timestamp, DeviceName, AccountName, RegistryKey, RegistryValueName,
+          RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine
+| order by Timestamp desc

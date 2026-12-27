@@ -1,0 +1,19 @@
+// Title    : Endpoint Security Control or Audit Logging Tampering
+// ID       : b79c50bb-7a3d-4375-b7e6-74c7887a9cbf
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/security-tool-tampering.yml
+let Lookback = 24h;
+let TamperProc = DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has_any ("DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableIOAVProtection", "Clear-EventLog")
+   or (FileName =~ "wevtutil.exe" and ProcessCommandLine has " cl ")
+   or (ProcessCommandLine has "Add-MpPreference" and ProcessCommandLine has_any ("ExclusionPath", "ExclusionProcess"))
+| extend TamperCategory = case(
+    ProcessCommandLine has_any ("Clear-EventLog", " cl "), "LogClearing",
+    ProcessCommandLine has "Add-MpPreference", "ExclusionModification",
+    "ProtectionDisabled"
+  )
+| project Timestamp, DeviceName, AccountName, TamperCategory, InitiatingProcessFileName, FileName, ProcessCommandLine;
+TamperProc
+| order by Timestamp desc

@@ -1,0 +1,14 @@
+-- Title    : Suspicious Scheduled Task Pointing to Script or User-Writable Path
+-- ID       : ebc72f42-d318-49b4-803b-039761ce5e89
+-- Severity : medium | Status: test | Domain: endpoint
+-- Tags     : attack.persistence, attack.execution
+-- Source   : detections/persistence/scheduled-task-suspicious-action.yml
+phEventCategory = 4
+  AND (
+    (eventType IN ("Win-Sysmon-1", "Win-Security-4688") AND procName ENDSWITH "schtasks.exe" AND cmdLine CONTAIN "/create")
+    OR eventType = "Win-Security-4698"
+  )
+  AND (cmdLine CONTAIN "powershell" OR cmdLine CONTAIN "wscript" OR cmdLine CONTAIN "cscript" OR cmdLine CONTAIN "mshta"
+    OR cmdLine CONTAIN "\\AppData\\" OR cmdLine CONTAIN "\\Temp\\" OR cmdLine CONTAIN "\\ProgramData\\" OR cmdLine CONTAIN "\\Users\\Public\\")
+GROUP BY hostName, user, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

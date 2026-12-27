@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local test exports / sensitive logs (never commit real org telemetry)
+local_data/
+*.evtx
+*.csv
+*.jsonl
+.env

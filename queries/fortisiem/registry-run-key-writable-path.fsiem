@@ -1,0 +1,12 @@
+-- Title    : Registry Run Key Persistence Pointing to Writable Path or Script
+-- ID       : 205bfad6-d351-4424-87b3-d0e7402d3d50
+-- Severity : medium | Status: test | Domain: endpoint
+-- Tags     : attack.persistence
+-- Source   : detections/persistence/registry-run-key-writable-path.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-13", "Win-Security-4657")
+  AND regKey CONTAIN "\\CurrentVersion\\Run"
+  AND (regValue CONTAIN "\\AppData\\" OR regValue CONTAIN "\\Temp\\" OR regValue CONTAIN "\\ProgramData\\"
+    OR regValue CONTAIN "\\Users\\Public\\" OR regValue CONTAIN "powershell" OR regValue CONTAIN "mshta")
+GROUP BY hostName, user, regKey, regValue
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

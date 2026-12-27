@@ -1,0 +1,83 @@
+title: Periodic Low-Jitter Outbound Beaconing to Rare External IP
+id: 88f957f5-5833-4cb0-a228-66d001fa0e57
+status: experimental
+description: Detects repetitive outbound connections from an endpoint to a single rare external IP and port with low inter-arrival timing variance, indicative of automated C2 beaconing.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: high
+domain: network
+noise_profile: medium
+response_sla: 30m
+tags:
+  - attack.command-and-control
+data_sources:
+  - network_connection
+  - firewall_traffic
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection_ext:
+    dst_ip|exists: true
+    conn_count|gte: 20
+  condition: selection_ext
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let MinConnections = 20;
+    let MaxHostsForRarity = 3;
+    let ConnStats = DeviceNetworkEvents
+    | where Timestamp > ago(Lookback)
+    | where RemoteIPType == "Public"
+    | where RemotePort !in (53, 123) // Ignore DNS/NTP background traffic
+    | sort by DeviceId asc, RemoteIP asc, RemotePort asc, Timestamp asc
+    | extend DeltaSec = iif(
+        DeviceId == prev(DeviceId) and RemoteIP == prev(RemoteIP) and RemotePort == prev(RemotePort),
+        datetime_diff("second", Timestamp, prev(Timestamp)),
+        long(null)
+      )
+    | where isnotnull(DeltaSec) and DeltaSec between (5 .. 3600)
+    | summarize ConnCount = count(), AvgDelta = avg(DeltaSec), StdDelta = stdev(DeltaSec),
+                ProcessList = make_set(InitiatingProcessFileName, 5)
+        by DeviceId, DeviceName, RemoteIP, RemotePort
+    | where ConnCount >= MinConnections and AvgDelta > 0
+    | extend JitterRatio = StdDelta / AvgDelta
+    | where JitterRatio < 0.25;
+    let RareDest = DeviceNetworkEvents
+    | where Timestamp > ago(Lookback) and RemoteIPType == "Public"
+    | summarize HostCount = dcount(DeviceId) by RemoteIP
+    | where HostCount <= MaxHostsForRarity;
+    ConnStats
+    | join kind=inner RareDest on RemoteIP
+    | project DeviceName, RemoteIP, RemotePort, HostCount, ConnCount,
+              AvgDeltaSec = round(AvgDelta, 1), JitterRatio = round(JitterRatio, 3), ProcessList
+    | order by JitterRatio asc, ConnCount desc
+  crowdstrike: |
+    #event_simpleName=NetworkConnectIP4
+    | RemoteAddressIP4!=/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|127\.)/
+    | RemotePort!=53 AND RemotePort!=123
+    | groupBy([ComputerName, RemoteAddressIP4, RemotePort], function=[count(as=ConnCount), count(field=ContextBaseFileName, as=ProcHits), collect([ContextBaseFileName], limit=5)], span=24h)
+    | ConnCount >= 20
+    | sort(ConnCount, order=desc)
+  fortisiem: |
+    -- FortiGate outbound traffic: periodic hits to rare external destination
+    phEventCategory = 3
+      AND eventType IN ("FortiGate-traffic-forward-accept", "FortiGate-traffic-allowed")
+      AND destIpAddr NOT IN (PRIVATE_IP_RANGES)
+      AND destPort NOT IN (53, 123)
+    GROUP BY srcIpAddr, destIpAddr, destPort
+    CONDITION: COUNT(*) >= 20 AND DISTINCT(srcIpAddr) <= 3 WITHIN 1 HOUR
+falsepositives:
+  - Enterprise telemetry, heartbeat agents, VPN keep-alives, or SaaS desktop sync clients
+  - Automated monitoring or API polling scripts running on servers
+tuning_notes:
+  - Exclude verified vendor CDN/telemetry ASNs and known SaaS heartbeat endpoints.
+  - Use `JitterRatio < 0.25` together with low fleet prevalence (`HostCount <= 3`) to surface high-signal hits.
+triage_steps:
+  - Identify the initiating binary, signature status, and command line on the endpoint.
+  - Enrich the destination IP/domain reputation, WHOIS/ASN age, and TLS certificate metadata.
+  - Review outbound/inbound byte consistency and correlate with recent initial-access events.
+containment:
+  - Block confirmed C2 destinations at FortiGate/proxy and isolate the beaconing host for investigation.
+references: []

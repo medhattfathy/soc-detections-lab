@@ -1,0 +1,82 @@
+title: Suspicious Scheduled Task Pointing to Script or User-Writable Path
+id: ebc72f42-d318-49b4-803b-039761ce5e89
+status: test
+description: Detects scheduled tasks configured to execute script interpreters or binaries stored in user-writable staging directories, indicating potential persistence.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: medium
+domain: endpoint
+noise_profile: medium
+response_sla: 30m
+tags:
+  - attack.persistence
+  - attack.execution
+data_sources:
+  - process_creation
+  - scheduled_task
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_tool:
+    Image|endswith:
+      - '\schtasks.exe'
+  selection_action:
+    CommandLine|contains:
+      - '/create'
+  selection_target:
+    CommandLine|contains:
+      - 'powershell'
+      - 'wscript'
+      - 'cscript'
+      - 'mshta'
+      - '\AppData\'
+      - '\Temp\'
+      - '\ProgramData\'
+      - '\Users\Public\'
+  condition: selection_tool and selection_action and selection_target
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let SuspiciousTargets = dynamic(["powershell", "wscript", "cscript", "mshta", "\\AppData\\", "\\Temp\\", "\\ProgramData\\", "\\Users\\Public\\"]);
+    let TaskProc = DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where FileName =~ "schtasks.exe" and ProcessCommandLine has "/create"
+    | where ProcessCommandLine has_any (SuspiciousTargets)
+    | project Timestamp, DeviceName, AccountName, Source = "Process", InitiatingProcessFileName, Detail = ProcessCommandLine;
+    let TaskEvent = DeviceEvents
+    | where Timestamp > ago(Lookback)
+    | where ActionType == "ScheduledTaskCreated"
+    | where AdditionalFields has_any (SuspiciousTargets)
+    | project Timestamp, DeviceName, AccountName, Source = "TaskEvent", InitiatingProcessFileName, Detail = tostring(AdditionalFields);
+    union TaskProc, TaskEvent
+    | order by Timestamp desc
+  crowdstrike: |
+    (#event_simpleName=ProcessRollup2 AND ImageFileName=/\\schtasks\.exe$/i AND CommandLine=/\/create/i AND CommandLine=/(powershell|wscript|cscript|mshta|\\AppData\\|\\Temp\\|\\ProgramData\\|\\Users\\Public\\)/i)
+      OR (#event_simpleName=ScheduledTaskRegistered AND TaskExecCommand=/(powershell|wscript|cscript|mshta|\\AppData\\|\\Temp\\|\\ProgramData\\|\\Users\\Public\\)/i)
+    | select([@timestamp, ComputerName, UserName, #event_simpleName, ParentBaseFileName, CommandLine, TaskName, TaskExecCommand])
+    | sort(@timestamp, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND (
+        (eventType IN ("Win-Sysmon-1", "Win-Security-4688") AND procName ENDSWITH "schtasks.exe" AND cmdLine CONTAIN "/create")
+        OR eventType = "Win-Security-4698"
+      )
+      AND (cmdLine CONTAIN "powershell" OR cmdLine CONTAIN "wscript" OR cmdLine CONTAIN "cscript" OR cmdLine CONTAIN "mshta"
+        OR cmdLine CONTAIN "\\AppData\\" OR cmdLine CONTAIN "\\Temp\\" OR cmdLine CONTAIN "\\ProgramData\\" OR cmdLine CONTAIN "\\Users\\Public\\")
+    GROUP BY hostName, user, cmdLine
+    CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE
+falsepositives:
+  - Software installers and IT management scripts creating legitimate maintenance tasks
+  - Authorized PowerShell health-check or backup automation running under service accounts
+tuning_notes:
+  - Exclude approved task names combined with exact signed script paths and expected service accounts.
+  - Prioritize tasks created outside change windows or executed with elevated privileges.
+triage_steps:
+  - Retrieve the full task XML/action definition, trigger schedule, and run-as account.
+  - Inspect the target script or executable signature, hash, and file creation timestamp.
+  - Search fleet-wide telemetry for the same task name or target file hash to gauge scope.
+containment:
+  - Disable or remove unauthorized scheduled tasks only after capturing artifacts for forensic review.
+references: []

@@ -1,0 +1,17 @@
+// Title    : Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
+// ID       : e9fd6957-84c6-4123-9237-80e0c38580c2
+// Severity : high | Status: experimental | Domain: cloud
+// Tags     : attack.persistence, attack.exfiltration
+// Source   : detections/persistence/suspicious-inbox-forwarding-rule.yml
+// MDE / Defender XDR CloudAppEvents (Exchange Online)
+let Lookback = 24h;
+let Ops = dynamic(["New-InboxRule", "Set-InboxRule", "Set-Mailbox", "Enable-InboxRule"]);
+let RiskyParams = dynamic(["ForwardTo", "ForwardAsAttachmentTo", "RedirectTo", "DeleteMessage", "MoveToFolder", "RSS Subscriptions"]);
+CloudAppEvents
+| where Timestamp > ago(Lookback)
+| where Application == "Microsoft Exchange Online"
+| where ActionType in (Ops)
+| extend Params = tostring(RawEventData.Parameters)
+| where Params has_any (RiskyParams)
+| project Timestamp, AccountDisplayName, AccountId, ActionType, IPAddress, CountryCode, UserAgent, Params
+| order by Timestamp desc

@@ -1,0 +1,75 @@
+title: Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
+id: e9fd6957-84c6-4123-9237-80e0c38580c2
+status: experimental
+description: Detects creation or modification of mailbox inbox rules that forward mail externally, redirect messages, or delete/move security-related emails, commonly seen after account compromise.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: high
+domain: cloud
+noise_profile: low
+response_sla: 15m
+tags:
+  - attack.persistence
+  - attack.exfiltration
+data_sources:
+  - m365_audit
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection_action:
+    Operation:
+      - 'New-InboxRule'
+      - 'Set-InboxRule'
+      - 'Set-Mailbox'
+  selection_behavior:
+    Parameters|contains:
+      - 'ForwardTo'
+      - 'ForwardAsAttachmentTo'
+      - 'RedirectTo'
+      - 'DeleteMessage'
+      - 'MoveToFolder'
+      - 'RSS Subscriptions'
+  condition: selection_action and selection_behavior
+platform_queries:
+  mde: |
+    // MDE / Defender XDR CloudAppEvents (Exchange Online)
+    let Lookback = 24h;
+    let Ops = dynamic(["New-InboxRule", "Set-InboxRule", "Set-Mailbox", "Enable-InboxRule"]);
+    let RiskyParams = dynamic(["ForwardTo", "ForwardAsAttachmentTo", "RedirectTo", "DeleteMessage", "MoveToFolder", "RSS Subscriptions"]);
+    CloudAppEvents
+    | where Timestamp > ago(Lookback)
+    | where Application == "Microsoft Exchange Online"
+    | where ActionType in (Ops)
+    | extend Params = tostring(RawEventData.Parameters)
+    | where Params has_any (RiskyParams)
+    | project Timestamp, AccountDisplayName, AccountId, ActionType, IPAddress, CountryCode, UserAgent, Params
+    | order by Timestamp desc
+  crowdstrike: |
+    // Falcon Next-Gen SIEM / M365 SaaS audit logs
+    #Vendor="microsoft" AND (#event.module="office365" OR Workload="Exchange")
+    | in(field="Operation", values=["New-InboxRule","Set-InboxRule","Set-Mailbox","Enable-InboxRule"], ignoreCase=true)
+    | Parameters=/(ForwardTo|ForwardAsAttachmentTo|RedirectTo|DeleteMessage|MoveToFolder|RSS Subscriptions)/i
+    | select([@timestamp, UserId, Operation, ClientIP, Parameters])
+    | sort(@timestamp, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND eventType IN ("O365-Exchange-New-InboxRule", "O365-Exchange-Set-InboxRule", "O365-Exchange-Set-Mailbox")
+      AND (rawEventMsg CONTAIN "ForwardTo" OR rawEventMsg CONTAIN "ForwardAsAttachmentTo"
+        OR rawEventMsg CONTAIN "RedirectTo" OR rawEventMsg CONTAIN "DeleteMessage" OR rawEventMsg CONTAIN "MoveToFolder")
+    GROUP BY user, srcIpAddr, eventType
+    CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE
+falsepositives:
+  - Users setting up approved out-of-office or personal organization rules moving newsletters to folders
+  - Service accounts legitimately routing shared mailbox traffic to internal ticketing systems
+tuning_notes:
+  - Exclude approved internal forwarding domains and verified ticketing mailboxes.
+  - Prioritize rules created from anomalous IPs, new countries, or combined with suspicious sign-ins.
+triage_steps:
+  - Inspect the exact rule conditions, target external email address, and whether messages are marked read/deleted.
+  - Review sign-in logs for the same user 24 hours before rule creation for AiTM, impossible travel, or MFA anomalies.
+  - Check outbound sent messages for signs of internal or vendor-targeted phishing.
+containment:
+  - Disable the malicious inbox rule, revoke user sessions and refresh tokens, reset password, and notify affected contacts.
+references: []

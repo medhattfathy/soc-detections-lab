@@ -1,0 +1,37 @@
+title: Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
+id: e9fd6957-84c6-4123-9237-80e0c38580c2
+status: experimental
+description: Detects creation or modification of mailbox inbox rules that forward
+  mail externally, redirect messages, or delete/move security-related emails, commonly
+  seen after account compromise.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.exfiltration
+logsource:
+  category: audit
+  product: m365
+detection:
+  selection_action:
+    Operation:
+    - New-InboxRule
+    - Set-InboxRule
+    - Set-Mailbox
+  selection_behavior:
+    Parameters|contains:
+    - ForwardTo
+    - ForwardAsAttachmentTo
+    - RedirectTo
+    - DeleteMessage
+    - MoveToFolder
+    - RSS Subscriptions
+  condition: selection_action and selection_behavior
+falsepositives:
+- Users setting up approved out-of-office or personal organization rules moving newsletters
+  to folders
+- Service accounts legitimately routing shared mailbox traffic to internal ticketing
+  systems
+level: high

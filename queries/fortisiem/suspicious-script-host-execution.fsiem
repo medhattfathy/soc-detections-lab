@@ -1,0 +1,12 @@
+-- Title    : Suspicious Script Host Execution from Office or Browser Parent
+-- ID       : 4c4f224e-fc1e-425c-b343-6470a0f055b3
+-- Severity : high | Status: test | Domain: endpoint
+-- Tags     : attack.execution, attack.initial-access
+-- Source   : detections/execution/suspicious-script-host-execution.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND parentProcName IN ("winword.exe","excel.exe","powerpnt.exe","outlook.exe","msedge.exe","chrome.exe","firefox.exe")
+  AND procName IN ("powershell.exe","pwsh.exe","wscript.exe","cscript.exe","mshta.exe")
+  AND (cmdLine CONTAIN "-enc" OR cmdLine CONTAIN "encodedcommand" OR cmdLine CONTAIN "hidden" OR cmdLine CONTAIN "http://" OR cmdLine CONTAIN "https://")
+GROUP BY hostName, user, parentProcName, procName, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

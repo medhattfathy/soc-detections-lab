@@ -1,0 +1,19 @@
+// Title    : Anomalous Access or Dumping Activity Targeting LSASS
+// ID       : 1bc749ad-d7e6-442e-93c0-8c7b7134d705
+// Severity : critical | Status: experimental | Domain: endpoint
+// Tags     : attack.credential-access
+// Source   : detections/credential-access/suspicious-lsass-access.yml
+let Lookback = 24h;
+let AllowedSigners = dynamic(["MsMpEng.exe", "csagent.exe", "CSFalconService.exe", "svchost.exe", "taskmgr.exe"]);
+let CmdDump = DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where ProcessCommandLine has "lsass" and ProcessCommandLine has_any ("minidump", "procdump", "comsvcs", "sekurlsa")
+| project Timestamp, DeviceName, AccountName, Source = "CommandLine", Actor = FileName, Detail = ProcessCommandLine, SHA256;
+let MemAccess = DeviceEvents
+| where Timestamp > ago(Lookback)
+| where ActionType in ("LsassMemoryAccess", "OpenProcessApiCall")
+| where InitiatingProcessFileName !in~ (AllowedSigners)
+| where FileName =~ "lsass.exe" or tostring(AdditionalFields) has "lsass"
+| project Timestamp, DeviceName, AccountName, Source = ActionType, Actor = InitiatingProcessFileName, Detail = InitiatingProcessCommandLine, SHA256 = InitiatingProcessSHA256;
+union CmdDump, MemAccess
+| order by Timestamp desc

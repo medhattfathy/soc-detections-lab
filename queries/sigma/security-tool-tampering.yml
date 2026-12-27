@@ -1,0 +1,34 @@
+title: Endpoint Security Control or Audit Logging Tampering
+id: b79c50bb-7a3d-4375-b7e6-74c7887a9cbf
+status: test
+description: Detects command-line attempts to disable endpoint antivirus protections,
+  add broad Defender exclusions, or clear Windows event logs to evade detection.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.defense-evasion
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_defender:
+    CommandLine|contains:
+    - DisableRealtimeMonitoring
+    - DisableBehaviorMonitoring
+    - DisableIOAVProtection
+    - Add-MpPreference
+  selection_logs:
+    CommandLine|contains:
+    - wevtutil
+    - Clear-EventLog
+  selection_clear_flag:
+    CommandLine|contains:
+    - ' cl '
+    - Clear-EventLog
+  condition: selection_defender or (selection_logs and selection_clear_flag)
+falsepositives:
+- Approved endpoint migration scripts replacing legacy antivirus tooling
+- Automated lab/sandbox teardown scripts on non-production systems
+level: high

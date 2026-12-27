@@ -1,0 +1,11 @@
+-- Title    : Built-in System Utility Performing Remote URL Execution
+-- ID       : 13b44b47-0504-4dd7-9d27-e948287ea223
+-- Severity : high | Status: test | Domain: endpoint
+-- Tags     : attack.execution, attack.defense-evasion
+-- Source   : detections/execution/suspicious-lolbin-network-exec.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND procName IN ("certutil.exe","bitsadmin.exe","mshta.exe","regsvr32.exe","rundll32.exe")
+  AND (cmdLine CONTAIN "http://" OR cmdLine CONTAIN "https://" OR cmdLine CONTAIN "urlcache" OR cmdLine CONTAIN "/transfer")
+GROUP BY hostName, user, procName, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

@@ -1,0 +1,22 @@
+// Title    : Anomalous Active Directory Reconnaissance Command Burst
+// ID       : 55f4a18f-2878-4126-97fa-ca430aae1b2b
+// Severity : medium | Status: test | Domain: endpoint
+// Tags     : attack.discovery
+// Source   : detections/discovery/anomalous-ad-recon-burst.yml
+let Lookback = 24h;
+let Window = 5m;
+let MinDistinctTools = 3;
+let MinCommands = 6;
+let ReconTools = dynamic(["net.exe", "net1.exe", "nltest.exe", "dsquery.exe", "whoami.exe", "quser.exe"]);
+let ApprovedAccounts = dynamic([]); // Add read-only inventory accounts
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where FileName in~ (ReconTools)
+| where AccountName !in~ (ApprovedAccounts)
+| where ProcessCommandLine has_any ("domain admins", "enterprise admins", "/domain", "domain_trusts", "dclist", "/all", "/groups")
+| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            DistinctTools = dcount(FileName), CmdCount = count(),
+            Tools = make_set(FileName), Commands = make_set(ProcessCommandLine, 12)
+    by bin(Timestamp, Window), DeviceName, AccountName, InitiatingProcessFileName
+| where DistinctTools >= MinDistinctTools or CmdCount >= MinCommands
+| order by CmdCount desc, LastSeen desc

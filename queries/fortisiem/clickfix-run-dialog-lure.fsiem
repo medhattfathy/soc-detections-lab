@@ -1,0 +1,12 @@
+-- Title    : User-Assisted Script Launch via Run Dialog (ClickFix Pattern)
+-- ID       : bd93b9f6-a286-4032-8931-5b61d9c2d17f
+-- Severity : high | Status: experimental | Domain: endpoint
+-- Tags     : attack.initial-access, attack.execution
+-- Source   : detections/execution/clickfix-run-dialog-lure.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")
+  AND parentProcName ENDSWITH "explorer.exe"
+  AND procName IN ("powershell.exe","pwsh.exe","cmd.exe","mshta.exe")
+  AND (cmdLine CONTAIN "http://" OR cmdLine CONTAIN "https://" OR cmdLine CONTAIN "DownloadString" OR cmdLine CONTAIN "irm " OR cmdLine CONTAIN "iex ")
+GROUP BY hostName, user, procName, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

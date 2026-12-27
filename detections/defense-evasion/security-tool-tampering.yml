@@ -1,0 +1,82 @@
+title: Endpoint Security Control or Audit Logging Tampering
+id: b79c50bb-7a3d-4375-b7e6-74c7887a9cbf
+status: test
+description: Detects command-line attempts to disable endpoint antivirus protections, add broad Defender exclusions, or clear Windows event logs to evade detection.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+  - attack.defense-evasion
+data_sources:
+  - process_creation
+  - security_log_status
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_defender:
+    CommandLine|contains:
+      - 'DisableRealtimeMonitoring'
+      - 'DisableBehaviorMonitoring'
+      - 'DisableIOAVProtection'
+      - 'Add-MpPreference'
+  selection_logs:
+    CommandLine|contains:
+      - 'wevtutil'
+      - 'Clear-EventLog'
+  selection_clear_flag:
+    CommandLine|contains:
+      - ' cl '
+      - 'Clear-EventLog'
+  condition: selection_defender or (selection_logs and selection_clear_flag)
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let TamperProc = DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where ProcessCommandLine has_any ("DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableIOAVProtection", "Clear-EventLog")
+       or (FileName =~ "wevtutil.exe" and ProcessCommandLine has " cl ")
+       or (ProcessCommandLine has "Add-MpPreference" and ProcessCommandLine has_any ("ExclusionPath", "ExclusionProcess"))
+    | extend TamperCategory = case(
+        ProcessCommandLine has_any ("Clear-EventLog", " cl "), "LogClearing",
+        ProcessCommandLine has "Add-MpPreference", "ExclusionModification",
+        "ProtectionDisabled"
+      )
+    | project Timestamp, DeviceName, AccountName, TamperCategory, InitiatingProcessFileName, FileName, ProcessCommandLine;
+    TamperProc
+    | order by Timestamp desc
+  crowdstrike: |
+    #event_simpleName=ProcessRollup2
+    | CommandLine=/(DisableRealtimeMonitoring|DisableBehaviorMonitoring|DisableIOAVProtection|Clear-EventLog)/i
+      OR (ImageFileName=/\\wevtutil\.exe$/i AND CommandLine=/\scl\s/i)
+      OR (CommandLine=/Add-MpPreference/i AND CommandLine=/(ExclusionPath|ExclusionProcess)/i)
+    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine])
+    | sort(@timestamp, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND (
+        eventType IN ("Win-Security-1102", "Win-System-104")
+        OR (eventType IN ("Win-Sysmon-1", "Win-Security-4688") AND (
+          cmdLine CONTAIN "DisableRealtimeMonitoring" OR cmdLine CONTAIN "DisableBehaviorMonitoring"
+          OR cmdLine CONTAIN "Clear-EventLog" OR (procName ENDSWITH "wevtutil.exe" AND cmdLine CONTAIN " cl ")
+        ))
+      )
+    GROUP BY hostName, user, eventType, cmdLine
+    CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE
+falsepositives:
+  - Approved endpoint migration scripts replacing legacy antivirus tooling
+  - Automated lab/sandbox teardown scripts on non-production systems
+tuning_notes:
+  - Restrict exclusions to non-production OU/host groups or specific change-controlled automation accounts.
+  - Pair with tamper-protection telemetry and separate log-cleared alerts from policy-update events.
+triage_steps:
+  - Confirm whether a change ticket or security-agent migration is active on the affected device.
+  - Inspect preceding process lineage to verify who triggered the tampering command and from where.
+  - Check SIEM/EDR heartbeat continuity to confirm whether logging stopped after the event.
+containment:
+  - Restore security protections immediately, isolate the host if unauthorized, and investigate for follow-on activity.
+references: []

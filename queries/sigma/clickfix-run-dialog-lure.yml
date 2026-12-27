@@ -1,0 +1,41 @@
+title: User-Assisted Script Launch via Run Dialog (ClickFix Pattern)
+id: bd93b9f6-a286-4032-8931-5b61d9c2d17f
+status: experimental
+description: Detects script interpreters or remote-fetch utilities launched directly
+  by explorer.exe with HTTP/URL or obfuscation indicators, consistent with fake CAPTCHA
+  / clipboard-to-shell lures.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.initial-access
+- attack.execution
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_parent:
+    ParentImage|endswith:
+    - \explorer.exe
+  selection_child:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+    - \cmd.exe
+    - \mshta.exe
+    - \conhost.exe
+  selection_remote:
+    CommandLine|contains:
+    - http://
+    - https://
+    - iex
+    - irm
+    - curl
+    - DownloadString
+    - -w hidden
+  condition: selection_parent and selection_child and selection_remote
+falsepositives:
+- Developers or IT engineers manually running one-liner installer commands from Win+R
+  or Start
+level: high

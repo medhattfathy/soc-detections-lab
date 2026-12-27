@@ -1,0 +1,35 @@
+title: Remote Service Creation for Potential Lateral Movement
+id: c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43
+status: experimental
+description: Detects creation or configuration of services using remote-administration
+  patterns or execution from administrative shares outside authorized IT management
+  systems.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.lateral-movement
+- attack.persistence
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_tool:
+    Image|endswith:
+    - \sc.exe
+    - \psexec.exe
+    - \psexec64.exe
+    - \psexesvc.exe
+  selection_remote:
+    CommandLine|contains:
+    - \\\\
+    - create
+    - ADMIN$
+    - C$
+  condition: selection_tool and selection_remote
+falsepositives:
+- Authorized remote software deployment, patch management, or Windows admin jump-host
+  activity
+- Troubleshooting by server administrators using approved remote tooling
+level: high

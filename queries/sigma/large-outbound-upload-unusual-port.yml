@@ -1,0 +1,24 @@
+title: Large Outbound Upload to External IP on Non-Standard Port
+id: 11357dea-6934-49c6-a934-80a30adbe5db
+status: test
+description: Detects unusually high outbound data volume from an internal host to
+  an external destination over non-standard ports or outside sanctioned backup destinations,
+  signaling potential exfiltration.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.exfiltration
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection_upload:
+    sent_bytes|gte: 524288000
+  condition: selection_upload
+falsepositives:
+- Approved SFTP/backup transfers, media uploads, or replication traffic to external
+  DR sites
+- Large software artifact pushes from CI/CD build runners
+level: high

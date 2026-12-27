@@ -1,0 +1,12 @@
+-- Title    : Periodic Low-Jitter Outbound Beaconing to Rare External IP
+-- ID       : 88f957f5-5833-4cb0-a228-66d001fa0e57
+-- Severity : high | Status: experimental | Domain: network
+-- Tags     : attack.command-and-control
+-- Source   : detections/command-and-control/outbound-beaconing-rare-dest.yml
+-- FortiGate outbound traffic: periodic hits to rare external destination
+phEventCategory = 3
+  AND eventType IN ("FortiGate-traffic-forward-accept", "FortiGate-traffic-allowed")
+  AND destIpAddr NOT IN (PRIVATE_IP_RANGES)
+  AND destPort NOT IN (53, 123)
+GROUP BY srcIpAddr, destIpAddr, destPort
+CONDITION: COUNT(*) >= 20 AND DISTINCT(srcIpAddr) <= 3 WITHIN 1 HOUR

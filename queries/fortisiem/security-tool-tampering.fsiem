@@ -1,0 +1,15 @@
+-- Title    : Endpoint Security Control or Audit Logging Tampering
+-- ID       : b79c50bb-7a3d-4375-b7e6-74c7887a9cbf
+-- Severity : high | Status: test | Domain: endpoint
+-- Tags     : attack.defense-evasion
+-- Source   : detections/defense-evasion/security-tool-tampering.yml
+phEventCategory = 4
+  AND (
+    eventType IN ("Win-Security-1102", "Win-System-104")
+    OR (eventType IN ("Win-Sysmon-1", "Win-Security-4688") AND (
+      cmdLine CONTAIN "DisableRealtimeMonitoring" OR cmdLine CONTAIN "DisableBehaviorMonitoring"
+      OR cmdLine CONTAIN "Clear-EventLog" OR (procName ENDSWITH "wevtutil.exe" AND cmdLine CONTAIN " cl ")
+    ))
+  )
+GROUP BY hostName, user, eventType, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

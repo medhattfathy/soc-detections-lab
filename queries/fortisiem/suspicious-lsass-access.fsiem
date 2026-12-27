@@ -1,0 +1,14 @@
+-- Title    : Anomalous Access or Dumping Activity Targeting LSASS
+-- ID       : 1bc749ad-d7e6-442e-93c0-8c7b7134d705
+-- Severity : critical | Status: experimental | Domain: endpoint
+-- Tags     : attack.credential-access
+-- Source   : detections/credential-access/suspicious-lsass-access.yml
+phEventCategory = 4
+  AND (
+    (eventType IN ("Win-Sysmon-1", "Win-Security-4688") AND cmdLine CONTAIN "lsass"
+      AND (cmdLine CONTAIN "minidump" OR cmdLine CONTAIN "procdump" OR cmdLine CONTAIN "comsvcs" OR cmdLine CONTAIN "sekurlsa"))
+    OR (eventType = "Win-Sysmon-10" AND destProcName ENDSWITH "lsass.exe"
+      AND srcProcName NOT IN ("MsMpEng.exe","CSFalconService.exe","svchost.exe"))
+  )
+GROUP BY hostName, user, procName, cmdLine
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

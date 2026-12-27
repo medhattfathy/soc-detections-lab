@@ -1,0 +1,81 @@
+title: Remote Service Creation for Potential Lateral Movement
+id: c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43
+status: experimental
+description: Detects creation or configuration of services using remote-administration patterns or execution from administrative shares outside authorized IT management systems.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: high
+domain: endpoint
+noise_profile: low
+response_sla: 15m
+tags:
+  - attack.lateral-movement
+  - attack.persistence
+data_sources:
+  - process_creation
+  - service_creation
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_tool:
+    Image|endswith:
+      - '\sc.exe'
+      - '\psexec.exe'
+      - '\psexec64.exe'
+      - '\psexesvc.exe'
+  selection_remote:
+    CommandLine|contains:
+      - '\\\\'
+      - 'create'
+      - 'ADMIN$'
+      - 'C$'
+  condition: selection_tool and selection_remote
+platform_queries:
+  mde: |
+    let Lookback = 24h;
+    let ApprovedJumpHosts = dynamic([]); // Add bastion / patch-management hostnames
+    DeviceProcessEvents
+    | where Timestamp > ago(Lookback)
+    | where DeviceName !in~ (ApprovedJumpHosts)
+    | where (FileName =~ "sc.exe" and ProcessCommandLine has "\\\\" and ProcessCommandLine has "create")
+       or FileName in~ ("psexec.exe", "psexec64.exe", "psexesvc.exe")
+       or ProcessCommandLine has_any ("ADMIN$", "\\C$\\")
+    | extend TargetHost = extract(@"\\\\([A-Za-z0-9\.\-]+)", 1, ProcessCommandLine)
+    | summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+                EventCount = count(), TargetHosts = make_set(TargetHost, 20),
+                Commands = make_set(ProcessCommandLine, 10)
+        by DeviceName, AccountName, FileName
+    | order by array_length(TargetHosts) desc, LastSeen desc
+  crowdstrike: |
+    #event_simpleName=ProcessRollup2
+    | (ImageFileName=/\\sc\.exe$/i AND CommandLine=/\\\\/i AND CommandLine=/create/i)
+      OR ImageFileName=/\\(psexec|psexec64|psexesvc)\.exe$/i
+      OR CommandLine=/(ADMIN\$|\\C\$\\)/i
+    | regex(field="CommandLine", regex="\\\\\\\\(?<TargetHost>[A-Za-z0-9\\.\\-]+)", strict=false)
+    | groupBy([ComputerName, UserName, ImageFileName], function=[count(as=Events), collect([TargetHost, CommandLine], limit=15)])
+    | sort(Events, order=desc)
+  fortisiem: |
+    phEventCategory = 4
+      AND eventType IN ("Win-Sysmon-1", "Win-Security-4688", "Win-Security-7045", "Win-System-7045")
+      AND (
+        (procName ENDSWITH "sc.exe" AND cmdLine CONTAIN "\\\\" AND cmdLine CONTAIN "create")
+        OR procName IN ("psexec.exe","psexec64.exe","psexesvc.exe")
+        OR cmdLine CONTAIN "ADMIN$" OR cmdLine CONTAIN "\\C$\\"
+      )
+    GROUP BY hostName, user, srcIpAddr
+    CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE
+falsepositives:
+  - Authorized remote software deployment, patch management, or Windows admin jump-host activity
+  - Troubleshooting by server administrators using approved remote tooling
+tuning_notes:
+  - Maintain a scoped allow-list of approved management/jump-host source IPs and service accounts.
+  - Monitor separately for fan-out patterns (one source host reaching multiple targets rapidly).
+triage_steps:
+  - Identify the source host/IP and authenticating account tied to the remote service event.
+  - Confirm whether the service binary path points to a signed, approved tool or an unexpected executable.
+  - Hunt across sibling endpoints for the same source IP, account, or service name in a 1-hour window.
+containment:
+  - Block unauthorized source-to-target lateral paths, disable compromised accounts, and isolate affected endpoints.
+references: []

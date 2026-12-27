@@ -1,0 +1,14 @@
+-- Title    : Remote Service Creation for Potential Lateral Movement
+-- ID       : c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43
+-- Severity : high | Status: experimental | Domain: endpoint
+-- Tags     : attack.lateral-movement, attack.persistence
+-- Source   : detections/lateral-movement/remote-service-execution.yml
+phEventCategory = 4
+  AND eventType IN ("Win-Sysmon-1", "Win-Security-4688", "Win-Security-7045", "Win-System-7045")
+  AND (
+    (procName ENDSWITH "sc.exe" AND cmdLine CONTAIN "\\\\" AND cmdLine CONTAIN "create")
+    OR procName IN ("psexec.exe","psexec64.exe","psexesvc.exe")
+    OR cmdLine CONTAIN "ADMIN$" OR cmdLine CONTAIN "\\C$\\"
+  )
+GROUP BY hostName, user, srcIpAddr
+CONDITION: COUNT(*) >= 1 WITHIN 5 MINUTE

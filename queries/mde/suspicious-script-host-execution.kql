@@ -1,0 +1,27 @@
+// Title    : Suspicious Script Host Execution from Office or Browser Parent
+// ID       : 4c4f224e-fc1e-425c-b343-6470a0f055b3
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.execution, attack.initial-access
+// Source   : detections/execution/suspicious-script-host-execution.yml
+let Lookback = 24h;
+let Parents = dynamic(["winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "msedge.exe", "chrome.exe", "firefox.exe"]);
+let ScriptHosts = dynamic(["powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe"]);
+let ApprovedCmdPatterns = dynamic([]); // Add signed corporate helper paths here
+let Hits = DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where InitiatingProcessFileName in~ (Parents)
+| where FileName in~ (ScriptHosts)
+| where ProcessCommandLine has_any ("-enc", "-encodedcommand", "hidden", "http://", "https://")
+| where not (ProcessCommandLine has_any (ApprovedCmdPatterns))
+| project ProcTime = Timestamp, DeviceId, DeviceName, AccountName,
+          Parent = InitiatingProcessFileName, ParentCmd = InitiatingProcessCommandLine,
+          FileName, FolderPath, ProcessCommandLine, ProcessId, SHA256;
+Hits
+| join kind=leftouter (
+    DeviceNetworkEvents
+    | where Timestamp > ago(Lookback)
+    | project NetTime = Timestamp, DeviceId, InitiatingProcessId, RemoteIP, RemotePort, RemoteUrl
+  ) on DeviceId, $left.ProcessId == $right.InitiatingProcessId
+| where isnull(NetTime) or NetTime between (ProcTime .. (ProcTime + 10m))
+| project ProcTime, DeviceName, AccountName, Parent, FileName, ProcessCommandLine, RemoteIP, RemoteUrl, RemotePort, SHA256
+| order by ProcTime desc

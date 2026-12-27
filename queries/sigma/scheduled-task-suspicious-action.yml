@@ -1,0 +1,37 @@
+title: Suspicious Scheduled Task Pointing to Script or User-Writable Path
+id: ebc72f42-d318-49b4-803b-039761ce5e89
+status: test
+description: Detects scheduled tasks configured to execute script interpreters or
+  binaries stored in user-writable staging directories, indicating potential persistence.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.persistence
+- attack.execution
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_tool:
+    Image|endswith:
+    - \schtasks.exe
+  selection_action:
+    CommandLine|contains:
+    - /create
+  selection_target:
+    CommandLine|contains:
+    - powershell
+    - wscript
+    - cscript
+    - mshta
+    - \AppData\
+    - \Temp\
+    - \ProgramData\
+    - \Users\Public\
+  condition: selection_tool and selection_action and selection_target
+falsepositives:
+- Software installers and IT management scripts creating legitimate maintenance tasks
+- Authorized PowerShell health-check or backup automation running under service accounts
+level: medium

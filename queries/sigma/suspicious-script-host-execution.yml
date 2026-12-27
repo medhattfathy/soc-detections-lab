@@ -1,0 +1,47 @@
+title: Suspicious Script Host Execution from Office or Browser Parent
+id: 4c4f224e-fc1e-425c-b343-6470a0f055b3
+status: test
+description: Detects script interpreters spawned by Office applications or web browsers
+  with hidden window, encoded argument, or remote URL indicators, commonly tied to
+  initial access lures.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.execution
+- attack.initial-access
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_parent:
+    ParentImage|endswith:
+    - \winword.exe
+    - \excel.exe
+    - \powerpnt.exe
+    - \outlook.exe
+    - \msedge.exe
+    - \chrome.exe
+    - \firefox.exe
+  selection_child:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+    - \wscript.exe
+    - \cscript.exe
+    - \mshta.exe
+  selection_flags:
+    CommandLine|contains:
+    - -enc
+    - -encodedcommand
+    - -w hidden
+    - -windowstyle hidden
+    - http://
+    - https://
+  condition: selection_parent and selection_child and selection_flags
+falsepositives:
+- Enterprise add-ins or approved browser automation extensions invoking helper scripts
+- Developer workstations launching signed local tooling from IDE or documentation
+  links
+level: high

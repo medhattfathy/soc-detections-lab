@@ -1,0 +1,19 @@
+// Title    : Remote Service Creation for Potential Lateral Movement
+// ID       : c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.lateral-movement, attack.persistence
+// Source   : detections/lateral-movement/remote-service-execution.yml
+let Lookback = 24h;
+let ApprovedJumpHosts = dynamic([]); // Add bastion / patch-management hostnames
+DeviceProcessEvents
+| where Timestamp > ago(Lookback)
+| where DeviceName !in~ (ApprovedJumpHosts)
+| where (FileName =~ "sc.exe" and ProcessCommandLine has "\\\\" and ProcessCommandLine has "create")
+   or FileName in~ ("psexec.exe", "psexec64.exe", "psexesvc.exe")
+   or ProcessCommandLine has_any ("ADMIN$", "\\C$\\")
+| extend TargetHost = extract(@"\\\\([A-Za-z0-9\.\-]+)", 1, ProcessCommandLine)
+| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            EventCount = count(), TargetHosts = make_set(TargetHost, 20),
+            Commands = make_set(ProcessCommandLine, 10)
+    by DeviceName, AccountName, FileName
+| order by array_length(TargetHosts) desc, LastSeen desc

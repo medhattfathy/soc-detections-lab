@@ -1,0 +1,35 @@
+title: Built-in System Utility Performing Remote URL Execution
+id: 13b44b47-0504-4dd7-9d27-e948287ea223
+status: test
+description: Identifies built-in Windows binaries invoked with remote URL arguments
+  to fetch or execute content outside standard software deployment workflows.
+references: []
+author: Medhat Fathy (0xmedhat)
+date: '2026-12-27'
+modified: '2026-12-27'
+tags:
+- attack.execution
+- attack.defense-evasion
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_bin:
+    Image|endswith:
+    - \certutil.exe
+    - \bitsadmin.exe
+    - \mshta.exe
+    - \regsvr32.exe
+    - \rundll32.exe
+  selection_url:
+    CommandLine|contains:
+    - http://
+    - https://
+    - urlcache
+    - /transfer
+  condition: selection_bin and selection_url
+falsepositives:
+- Legitimate certificate CRL/OCSP updates or approved IT software distribution jobs
+- Endpoint management agents using built-in transfer utilities against internal update
+  servers
+level: high

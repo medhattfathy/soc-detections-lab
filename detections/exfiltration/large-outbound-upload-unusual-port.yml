@@ -1,0 +1,70 @@
+title: Large Outbound Upload to External IP on Non-Standard Port
+id: 11357dea-6934-49c6-a934-80a30adbe5db
+status: test
+description: Detects unusually high outbound data volume from an internal host to an external destination over non-standard ports or outside sanctioned backup destinations, signaling potential exfiltration.
+author: Medhat Fathy (0xmedhat)
+date: 2026-12-27
+modified: 2026-12-27
+level: high
+domain: network
+noise_profile: medium
+response_sla: 20m
+tags:
+  - attack.exfiltration
+data_sources:
+  - firewall_traffic
+  - network_connection
+logsource:
+  category: network_connection
+  product: firewall
+detection:
+  selection_upload:
+    sent_bytes|gte: 524288000
+  condition: selection_upload
+platform_queries:
+  mde: |
+    // Microsoft Sentinel CommonSecurityLog (FortiGate) or Firewall logs
+    let Lookback = 24h;
+    let UploadThresholdMB = 500;
+    let ApprovedBackupIPs = dynamic([]); // Add sanctioned backup/DR destination IPs
+    CommonSecurityLog
+    | where TimeGenerated > ago(Lookback)
+    | where DeviceVendor == "Fortinet"
+    | where DestinationIP !in (ApprovedBackupIPs)
+    | where not (ipv4_is_private(DestinationIP))
+    | where DestinationPort !in (80, 443, 25, 587)
+    | summarize TotalSentMB = round(sum(tolong(SentBytes)) / 1048576.0, 1),
+                TotalRecvMB = round(sum(tolong(ReceivedBytes)) / 1048576.0, 1),
+                Sessions = count()
+        by SourceIP, DestinationIP, DestinationPort, bin(TimeGenerated, 1h)
+    | where TotalSentMB >= UploadThresholdMB
+    | order by TotalSentMB desc
+  crowdstrike: |
+    // Falcon LogScale ingested FortiGate / NetFlow telemetry
+    (#Vendor="fortinet" OR #event_simpleName=NetworkConnectIP4)
+    | destIpAddr!=/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/
+    | destPort!=80 AND destPort!=443
+    | groupBy([srcIpAddr, destIpAddr, destPort], function=[sum(sentBytes, as=TotalSentBytes), count(as=Sessions)], span=1h)
+    | TotalSentBytes >= 524288000
+    | sort(TotalSentBytes, order=desc)
+  fortisiem: |
+    -- FortiGate high-volume egress on non-standard port (500 MB threshold)
+    phEventCategory = 3
+      AND reptVendor = "Fortinet"
+      AND destIpAddr NOT IN (PRIVATE_IP_RANGES)
+      AND destPort NOT IN (80, 443, 25, 587)
+    GROUP BY srcIpAddr, destIpAddr, destPort
+    CONDITION: SUM(sentBytes) >= 524288000 WITHIN 1 HOUR
+falsepositives:
+  - Approved SFTP/backup transfers, media uploads, or replication traffic to external DR sites
+  - Large software artifact pushes from CI/CD build runners
+tuning_notes:
+  - Allow-list sanctioned backup servers, DR IPs, and known SFTP destinations tightly by `(srcIpAddr, destIpAddr, destPort)` tuple.
+  - Consider adding a second rule covering ports `80/443` for unknown/newly seen cloud storage destinations with high upload-to-download ratio.
+triage_steps:
+  - Identify the source host owner, role, and initiating process from EDR telemetry (MDE / CrowdStrike).
+  - Verify destination IP/domain reputation and whether the upload ratio is abnormal relative to historical baseline.
+  - Check for preceding archive staging (`7z`, `rar`) or credential/discovery alerts on the same host.
+containment:
+  - Block unauthorized egress destination at FortiGate, preserve flow logs, and isolate the source host if exfiltration is confirmed.
+references: []
