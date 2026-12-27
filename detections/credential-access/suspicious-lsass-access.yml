@@ -46,10 +46,12 @@ platform_queries:
     union CmdDump, MemAccess
     | order by Timestamp desc
   crowdstrike: |
-    (#event_simpleName=ProcessRollup2 AND CommandLine=/lsass/i AND CommandLine=/(minidump|procdump|comsvcs|sekurlsa)/i)
-      OR (#event_simpleName=LsassHandleOpen AND !in(field="SourceProcessName", values=["CSFalconService.exe","MsMpEng.exe","svchost.exe"], ignoreCase=true))
-    | select([@timestamp, ComputerName, UserName, #event_simpleName, SourceProcessName, ImageFileName, CommandLine, SHA256HashData])
-    | sort(@timestamp, order=desc)
+    (event_simpleName=ProcessRollup2 CommandLine="*lsass*")
+      OR event_simpleName=LsassHandleOpen
+    | where (event_simpleName="ProcessRollup2" AND match(CommandLine, "(?i)(minidump|procdump|comsvcs|sekurlsa)"))
+       OR (event_simpleName="LsassHandleOpen" AND NOT match(SourceProcessName, "(?i)^(CSFalconService|MsMpEng|svchost)\.exe$"))
+    | table _time, ComputerName, UserName, event_simpleName, SourceProcessName, ImageFileName, CommandLine, SHA256HashData
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND (

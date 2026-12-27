@@ -1,0 +1,11 @@
+// Title    : Registry Run Key Persistence Pointing to Writable Path or Script
+// ID       : 205bfad6-d351-4424-87b3-d0e7402d3d50
+// Severity : medium | Status: test | Domain: endpoint
+// Tags     : attack.persistence
+// Source   : detections/persistence/registry-run-key-writable-path.yml
+event_simpleName IN (AsepValueUpdate, RegGenericValueUpdate)
+| where match(RegObjectName, "(?i)\\\\CurrentVersion\\\\Run(Once)?")
+| where match(RegStringValue, "(?i)(\\\\AppData\\\\|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\|powershell|wscript|cscript|mshta)")
+| where NOT match(RegStringValue, "(?i)(OneDrive|Teams|Slack|Zoom)")
+| table _time, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName
+| sort - _time

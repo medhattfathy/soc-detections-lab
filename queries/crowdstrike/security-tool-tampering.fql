@@ -1,0 +1,11 @@
+// Title    : Endpoint Security Control or Audit Logging Tampering
+// ID       : b79c50bb-7a3d-4375-b7e6-74c7887a9cbf
+// Severity : high | Status: test | Domain: endpoint
+// Tags     : attack.defense-evasion
+// Source   : detections/defense-evasion/security-tool-tampering.yml
+event_simpleName=ProcessRollup2
+| where match(CommandLine, "(?i)(DisableRealtimeMonitoring|DisableBehaviorMonitoring|DisableIOAVProtection|Clear-EventLog)")
+   OR (match(ImageFileName, "(?i)\\\\wevtutil\.exe$") AND match(CommandLine, "(?i)\scl\s"))
+   OR (match(CommandLine, "(?i)Add-MpPreference") AND match(CommandLine, "(?i)(ExclusionPath|ExclusionProcess)"))
+| table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+| sort - _time

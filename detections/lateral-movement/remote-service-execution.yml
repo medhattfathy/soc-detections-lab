@@ -49,13 +49,13 @@ platform_queries:
         by DeviceName, AccountName, FileName
     | order by array_length(TargetHosts) desc, LastSeen desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | (ImageFileName=/\\sc\.exe$/i AND CommandLine=/\\\\/i AND CommandLine=/create/i)
-      OR ImageFileName=/\\(psexec|psexec64|psexesvc)\.exe$/i
-      OR CommandLine=/(ADMIN\$|\\C\$\\)/i
-    | regex(field="CommandLine", regex="\\\\\\\\(?<TargetHost>[A-Za-z0-9\\.\\-]+)", strict=false)
-    | groupBy([ComputerName, UserName, ImageFileName], function=[count(as=Events), collect([TargetHost, CommandLine], limit=15)])
-    | sort(Events, order=desc)
+    event_simpleName=ProcessRollup2
+    | where (match(ImageFileName, "(?i)\\\\sc\.exe$") AND match(CommandLine, "\\\\\\\\") AND match(CommandLine, "(?i)create"))
+       OR match(ImageFileName, "(?i)\\\\(psexec|psexec64|psexesvc)\.exe$")
+       OR match(CommandLine, "(?i)(ADMIN\$|\\\\C\$\\\\)")
+    | rex field=CommandLine "\\\\\\\\(?<TargetHost>[A-Za-z0-9.\-]+)"
+    | stats count as Events values(TargetHost) as TargetHosts values(CommandLine) as Commands by ComputerName, UserName, ImageFileName
+    | sort - Events
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("Win-Sysmon-1", "Win-Security-4688", "Win-Security-7045", "Win-System-7045")

@@ -1,0 +1,13 @@
+// Title    : Periodic Low-Jitter Outbound Beaconing to Rare External IP
+// ID       : 88f957f5-5833-4cb0-a228-66d001fa0e57
+// Severity : high | Status: experimental | Domain: network
+// Tags     : attack.command-and-control
+// Source   : detections/command-and-control/outbound-beaconing-rare-dest.yml
+event_simpleName=NetworkConnectIP4
+| where NOT cidrmatch("10.0.0.0/8", RemoteAddressIP4) AND NOT cidrmatch("192.168.0.0/16", RemoteAddressIP4) AND NOT cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+| where RemotePort!=53 AND RemotePort!=123
+| eventstats dc(ComputerName) as HostCount by RemoteAddressIP4
+| where HostCount <= 3
+| stats count as ConnCount values(ContextBaseFileName) as Processes by ComputerName, RemoteAddressIP4, RemotePort, HostCount
+| where ConnCount >= 20
+| sort - ConnCount

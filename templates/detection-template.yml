@@ -32,10 +32,9 @@ platform_queries:
     | where FileName =~ "example.exe"
     | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, SHA256
   crowdstrike: |
-    // CrowdStrike Falcon LogScale (CQL)
-    #event_simpleName=ProcessRollup2
-    | ImageFileName=/\\example\.exe$/i
-    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData])
+    event_simpleName=ProcessRollup2 ImageFileName="*\\example.exe"
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData
+    | sort - _time
   fortisiem: |
     -- FortiSIEM Filter / Rule Expression
     phEventCategory = 4 AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")

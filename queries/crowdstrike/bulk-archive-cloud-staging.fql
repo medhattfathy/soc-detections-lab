@@ -1,0 +1,12 @@
+// Title    : Bulk Archive Creation Followed by Unapproved Transfer Utility
+// ID       : caf792d3-223c-428c-9c74-8befd8a2e1a1
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.exfiltration, attack.collection
+// Source   : detections/exfiltration/bulk-archive-cloud-staging.yml
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\\\(rclone|megacmd|winscp|filezilla)\.exe$")
+   OR (match(ImageFileName, "(?i)\\\\(7z|rar)\.exe$") AND match(CommandLine, "(?i)(\s-?a\s|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\)"))
+| bucket _time span=60m
+| stats count as Events dc(ImageFileName) as DistinctTools values(ImageFileName) as Tools values(CommandLine) as Commands by _time, ComputerName, UserName
+| where DistinctTools >= 2
+| sort - Events

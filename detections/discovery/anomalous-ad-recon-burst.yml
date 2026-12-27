@@ -55,12 +55,13 @@ platform_queries:
     | where DistinctTools >= MinDistinctTools or CmdCount >= MinCommands
     | order by CmdCount desc, LastSeen desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | ImageFileName=/\\(net|net1|nltest|dsquery|whoami|quser)\.exe$/i
-    | CommandLine=/(domain admins|enterprise admins|\/domain|domain_trusts|dclist|\/all|\/groups)/i
-    | groupBy([ComputerName, UserName], function=[count(as=CmdCount), count(field=ImageFileName, distinct=true, as=DistinctTools), collect([CommandLine], limit=12)], span=5m)
-    | DistinctTools >= 3 OR CmdCount >= 6
-    | sort(CmdCount, order=desc)
+    event_simpleName=ProcessRollup2
+    | where match(ImageFileName, "(?i)\\\\(net|net1|nltest|dsquery|whoami|quser)\.exe$")
+    | where match(CommandLine, "(?i)(domain admins|enterprise admins|/domain|domain_trusts|dclist|/all|/groups)")
+    | bucket _time span=5m
+    | stats count as CmdCount dc(ImageFileName) as DistinctTools values(CommandLine) as Commands by _time, ComputerName, UserName
+    | where DistinctTools >= 3 OR CmdCount >= 6
+    | sort - CmdCount
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")

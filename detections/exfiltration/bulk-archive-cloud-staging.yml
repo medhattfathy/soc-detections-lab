@@ -55,12 +55,13 @@ platform_queries:
     | project StageTime, TransferTime, DeviceName, AccountName, TransferTool, StageCmd, TransferCmd
     | order by TransferTime desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | ImageFileName=/\\(rclone|megacmd|winscp|filezilla)\.exe$/i
-      OR (ImageFileName=/\\(7z|rar)\.exe$/i AND CommandLine=/(\s-?a\s|\\Temp\\|\\ProgramData\\|\\Users\\Public\\)/i)
-    | groupBy([ComputerName, UserName], function=[count(as=Events), count(field=ImageFileName, distinct=true, as=DistinctTools), collect([ImageFileName, CommandLine], limit=10)], span=60m)
-    | DistinctTools >= 2
-    | sort(Events, order=desc)
+    event_simpleName=ProcessRollup2
+    | where match(ImageFileName, "(?i)\\\\(rclone|megacmd|winscp|filezilla)\.exe$")
+       OR (match(ImageFileName, "(?i)\\\\(7z|rar)\.exe$") AND match(CommandLine, "(?i)(\s-?a\s|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\)"))
+    | bucket _time span=60m
+    | stats count as Events dc(ImageFileName) as DistinctTools values(ImageFileName) as Tools values(CommandLine) as Commands by _time, ComputerName, UserName
+    | where DistinctTools >= 2
+    | sort - Events
   fortisiem: |
     -- Correlate staging archive + outbound transfer tool on the same host within 60 minutes
     phEventCategory = 4

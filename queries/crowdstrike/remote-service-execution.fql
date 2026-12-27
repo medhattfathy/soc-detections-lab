@@ -1,0 +1,12 @@
+// Title    : Remote Service Creation for Potential Lateral Movement
+// ID       : c3cbbc47-c0aa-46a5-aa6c-a30ee0b97e43
+// Severity : high | Status: experimental | Domain: endpoint
+// Tags     : attack.lateral-movement, attack.persistence
+// Source   : detections/lateral-movement/remote-service-execution.yml
+event_simpleName=ProcessRollup2
+| where (match(ImageFileName, "(?i)\\\\sc\.exe$") AND match(CommandLine, "\\\\\\\\") AND match(CommandLine, "(?i)create"))
+   OR match(ImageFileName, "(?i)\\\\(psexec|psexec64|psexesvc)\.exe$")
+   OR match(CommandLine, "(?i)(ADMIN\$|\\\\C\$\\\\)")
+| rex field=CommandLine "\\\\\\\\(?<TargetHost>[A-Za-z0-9.\-]+)"
+| stats count as Events values(TargetHost) as TargetHosts values(CommandLine) as Commands by ComputerName, UserName, ImageFileName
+| sort - Events

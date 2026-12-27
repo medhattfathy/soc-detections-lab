@@ -1,0 +1,12 @@
+// Title    : Anomalous Active Directory Reconnaissance Command Burst
+// ID       : 55f4a18f-2878-4126-97fa-ca430aae1b2b
+// Severity : medium | Status: test | Domain: endpoint
+// Tags     : attack.discovery
+// Source   : detections/discovery/anomalous-ad-recon-burst.yml
+event_simpleName=ProcessRollup2
+| where match(ImageFileName, "(?i)\\\\(net|net1|nltest|dsquery|whoami|quser)\.exe$")
+| where match(CommandLine, "(?i)(domain admins|enterprise admins|/domain|domain_trusts|dclist|/all|/groups)")
+| bucket _time span=5m
+| stats count as CmdCount dc(ImageFileName) as DistinctTools values(CommandLine) as Commands by _time, ComputerName, UserName
+| where DistinctTools >= 3 OR CmdCount >= 6
+| sort - CmdCount

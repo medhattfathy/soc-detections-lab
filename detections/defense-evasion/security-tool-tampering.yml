@@ -50,12 +50,12 @@ platform_queries:
     TamperProc
     | order by Timestamp desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | CommandLine=/(DisableRealtimeMonitoring|DisableBehaviorMonitoring|DisableIOAVProtection|Clear-EventLog)/i
-      OR (ImageFileName=/\\wevtutil\.exe$/i AND CommandLine=/\scl\s/i)
-      OR (CommandLine=/Add-MpPreference/i AND CommandLine=/(ExclusionPath|ExclusionProcess)/i)
-    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine])
-    | sort(@timestamp, order=desc)
+    event_simpleName=ProcessRollup2
+    | where match(CommandLine, "(?i)(DisableRealtimeMonitoring|DisableBehaviorMonitoring|DisableIOAVProtection|Clear-EventLog)")
+       OR (match(ImageFileName, "(?i)\\\\wevtutil\.exe$") AND match(CommandLine, "(?i)\scl\s"))
+       OR (match(CommandLine, "(?i)Add-MpPreference") AND match(CommandLine, "(?i)(ExclusionPath|ExclusionProcess)"))
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND (

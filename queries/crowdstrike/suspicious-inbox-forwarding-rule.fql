@@ -1,0 +1,10 @@
+// Title    : Suspicious Mailbox Forwarding or Hiding Inbox Rule Created
+// ID       : e9fd6957-84c6-4123-9237-80e0c38580c2
+// Severity : high | Status: experimental | Domain: cloud
+// Tags     : attack.persistence, attack.exfiltration
+// Source   : detections/persistence/suspicious-inbox-forwarding-rule.yml
+sourcetype="o365:*" OR event_simpleName IN (Office365Audit, ExchangeAdminAudit)
+| search Operation IN ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "Enable-InboxRule")
+| where match(Parameters, "(?i)(ForwardTo|ForwardAsAttachmentTo|RedirectTo|DeleteMessage|MoveToFolder|RSS Subscriptions)")
+| table _time, UserId, Operation, ClientIP, Parameters
+| sort - _time

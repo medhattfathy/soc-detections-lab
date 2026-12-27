@@ -69,12 +69,12 @@ platform_queries:
     | project ProcTime, DeviceName, AccountName, Parent, FileName, ProcessCommandLine, RemoteIP, RemoteUrl, RemotePort, SHA256
     | order by ProcTime desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | in(field="ParentBaseFileName", values=["winword.exe","excel.exe","powerpnt.exe","outlook.exe","msedge.exe","chrome.exe","firefox.exe"], ignoreCase=true)
-    | ImageFileName=/\\(powershell|pwsh|wscript|cscript|mshta)\.exe$/i
-    | CommandLine=/(-enc|encodedcommand|-w\s+hidden|-windowstyle\s+hidden|https?:\/\/)/i
-    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData])
-    | sort(@timestamp, order=desc)
+    event_simpleName=ProcessRollup2
+    | where match(ParentBaseFileName, "(?i)^(winword|excel|powerpnt|outlook|msedge|chrome|firefox)\.exe$")
+    | where match(ImageFileName, "(?i)\\\\(powershell|pwsh|wscript|cscript|mshta)\.exe$")
+    | where match(CommandLine, "(?i)(-enc|encodedcommand|-w\s+hidden|-windowstyle\s+hidden|https?://)")
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine, SHA256HashData
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")

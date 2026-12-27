@@ -33,13 +33,13 @@ PLATFORM_META = {
         ),
     },
     "crowdstrike": {
-        "title": "CrowdStrike Falcon (CQL / LogScale)",
+        "title": "CrowdStrike Falcon (Event Search)",
         "lang": "text",
-        "ext": ".cql",
+        "ext": ".fql",
         "dir": REPO_ROOT / "queries" / "crowdstrike",
         "note": (
-            "Written in Falcon LogScale (CQL) syntax for Advanced Event Search and Next-Gen SIEM. "
-            "Validate event names (`#event_simpleName`) and parser fields against your sensor/connector tier."
+            "Written in classic **CrowdStrike Falcon Event Search** (SPL-style) syntax (`event_simpleName=...`). "
+            "Validate event names and field mappings against your Falcon sensor/data-source configuration."
         ),
     },
     "fortisiem": {
@@ -144,7 +144,7 @@ def render_catalog(rules: list[tuple[Path, dict[str, Any]]]) -> str:
         exports = (
             f"[YAML]({rel}) · "
             f"[KQL](queries/mde/{slug}.kql) · "
-            f"[CQL](queries/crowdstrike/{slug}.cql) · "
+            f"[FQL](queries/crowdstrike/{slug}.fql) · "
             f"[FSIEM](queries/fortisiem/{slug}.fsiem) · "
             f"[Sigma](queries/sigma/{slug}.yml)"
         )
@@ -157,7 +157,7 @@ def render_catalog(rules: list[tuple[Path, dict[str, Any]]]) -> str:
         "## Export Packs",
         "",
         "- [Microsoft Defender for Endpoint (MDE / KQL)](queries/mde/README.md)",
-        "- [CrowdStrike Falcon (CQL / LogScale)](queries/crowdstrike/README.md)",
+        "- [CrowdStrike Falcon (Event Search)](queries/crowdstrike/README.md)",
         "- [FortiSIEM Filter & Rule Expressions](queries/fortisiem/README.md)",
         "- Pure Sigma exports: [`queries/sigma/`](queries/sigma/)",
         "- Structured JSON bundle: [`dist/detections.json`](dist/detections.json)",
@@ -278,6 +278,7 @@ def find_stale_files(expected_paths: set[Path]) -> list[Path]:
     managed_dirs = [
         (PLATFORM_META["mde"]["dir"], "*.kql"),
         (PLATFORM_META["crowdstrike"]["dir"], "*.cql"),
+        (PLATFORM_META["crowdstrike"]["dir"], "*.fql"),
         (PLATFORM_META["fortisiem"]["dir"], "*.fsiem"),
         (SIGMA_DIR, "*.yml"),
     ]

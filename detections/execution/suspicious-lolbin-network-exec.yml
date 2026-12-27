@@ -48,12 +48,12 @@ platform_queries:
               FileName, ProcessCommandLine, ReferencedUrl, ProcessIntegrityLevel, SHA256
     | order by Timestamp desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | ImageFileName=/\\(certutil|bitsadmin|mshta|regsvr32|rundll32)\.exe$/i
-    | CommandLine=/(https?:\/\/|urlcache|\/transfer)/i
-    | regex(field="CommandLine", regex="(?<ReferencedUrl>https?://[^\\s\"']+)", strict=false)
-    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, ReferencedUrl, CommandLine])
-    | sort(@timestamp, order=desc)
+    event_simpleName=ProcessRollup2
+    | where match(ImageFileName, "(?i)\\\\(certutil|bitsadmin|mshta|regsvr32|rundll32)\.exe$")
+    | where match(CommandLine, "(?i)(https?://|urlcache|/transfer)")
+    | rex field=CommandLine "(?<ReferencedUrl>https?://[^\s\"']+)"
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, ReferencedUrl, CommandLine
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")

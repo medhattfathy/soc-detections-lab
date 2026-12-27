@@ -52,9 +52,9 @@ platform_queries:
     | where ProcessCommandLine has "replace-with-pattern"
     | project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | CommandLine=/replace-with-pattern/i
-    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine])
+    event_simpleName=ProcessRollup2 CommandLine="*replace-with-pattern*"
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, CommandLine
+    | sort - _time
   fortisiem: |
     phEventCategory = 4 AND cmdLine CONTAIN "replace-with-pattern"
     GROUP BY hostName, user, procName

@@ -47,12 +47,11 @@ platform_queries:
     | project Timestamp, AccountDisplayName, AccountId, ActionType, IPAddress, CountryCode, UserAgent, Params
     | order by Timestamp desc
   crowdstrike: |
-    // Falcon Next-Gen SIEM / M365 SaaS audit logs
-    #Vendor="microsoft" AND (#event.module="office365" OR Workload="Exchange")
-    | in(field="Operation", values=["New-InboxRule","Set-InboxRule","Set-Mailbox","Enable-InboxRule"], ignoreCase=true)
-    | Parameters=/(ForwardTo|ForwardAsAttachmentTo|RedirectTo|DeleteMessage|MoveToFolder|RSS Subscriptions)/i
-    | select([@timestamp, UserId, Operation, ClientIP, Parameters])
-    | sort(@timestamp, order=desc)
+    sourcetype="o365:*" OR event_simpleName IN (Office365Audit, ExchangeAdminAudit)
+    | search Operation IN ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "Enable-InboxRule")
+    | where match(Parameters, "(?i)(ForwardTo|ForwardAsAttachmentTo|RedirectTo|DeleteMessage|MoveToFolder|RSS Subscriptions)")
+    | table _time, UserId, Operation, ClientIP, Parameters
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("O365-Exchange-New-InboxRule", "O365-Exchange-Set-InboxRule", "O365-Exchange-Set-Mailbox")

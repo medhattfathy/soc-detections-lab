@@ -53,10 +53,12 @@ platform_queries:
     union TaskProc, TaskEvent
     | order by Timestamp desc
   crowdstrike: |
-    (#event_simpleName=ProcessRollup2 AND ImageFileName=/\\schtasks\.exe$/i AND CommandLine=/\/create/i AND CommandLine=/(powershell|wscript|cscript|mshta|\\AppData\\|\\Temp\\|\\ProgramData\\|\\Users\\Public\\)/i)
-      OR (#event_simpleName=ScheduledTaskRegistered AND TaskExecCommand=/(powershell|wscript|cscript|mshta|\\AppData\\|\\Temp\\|\\ProgramData\\|\\Users\\Public\\)/i)
-    | select([@timestamp, ComputerName, UserName, #event_simpleName, ParentBaseFileName, CommandLine, TaskName, TaskExecCommand])
-    | sort(@timestamp, order=desc)
+    (event_simpleName=ProcessRollup2 ImageFileName="*\\schtasks.exe" CommandLine="*/create*")
+      OR event_simpleName=ScheduledTaskRegistered
+    | eval TargetCmd=coalesce(TaskExecCommand, CommandLine)
+    | where match(TargetCmd, "(?i)(powershell|wscript|cscript|mshta|\\\\AppData\\\\|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\)")
+    | table _time, ComputerName, UserName, event_simpleName, ParentBaseFileName, TaskName, TargetCmd
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND (

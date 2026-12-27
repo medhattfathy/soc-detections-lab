@@ -48,12 +48,12 @@ platform_queries:
               RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine
     | order by Timestamp desc
   crowdstrike: |
-    #event_simpleName=/(AsepValueUpdate|RegGenericValueUpdate)/
-    | RegObjectName=/\\CurrentVersion\\Run(Once)?/i
-    | RegStringValue=/(\\AppData\\|\\Temp\\|\\ProgramData\\|\\Users\\Public\\|powershell|wscript|cscript|mshta)/i
-    | !RegStringValue=/(OneDrive|Teams|Slack|Zoom)/i
-    | select([@timestamp, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName])
-    | sort(@timestamp, order=desc)
+    event_simpleName IN (AsepValueUpdate, RegGenericValueUpdate)
+    | where match(RegObjectName, "(?i)\\\\CurrentVersion\\\\Run(Once)?")
+    | where match(RegStringValue, "(?i)(\\\\AppData\\\\|\\\\Temp\\\\|\\\\ProgramData\\\\|\\\\Users\\\\Public\\\\|powershell|wscript|cscript|mshta)")
+    | where NOT match(RegStringValue, "(?i)(OneDrive|Teams|Slack|Zoom)")
+    | table _time, ComputerName, UserName, RegObjectName, RegValueName, RegStringValue, ImageFileName
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("Win-Sysmon-13", "Win-Security-4657")

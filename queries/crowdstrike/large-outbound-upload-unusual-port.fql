@@ -1,0 +1,12 @@
+// Title    : Large Outbound Upload to External IP on Non-Standard Port
+// ID       : 11357dea-6934-49c6-a934-80a30adbe5db
+// Severity : high | Status: test | Domain: network
+// Tags     : attack.exfiltration
+// Source   : detections/exfiltration/large-outbound-upload-unusual-port.yml
+(sourcetype="fortigate:*" OR event_simpleName=NetworkConnectIP4)
+| where NOT cidrmatch("10.0.0.0/8", destIpAddr) AND NOT cidrmatch("192.168.0.0/16", destIpAddr) AND NOT cidrmatch("172.16.0.0/12", destIpAddr)
+| where destPort!=80 AND destPort!=443
+| bucket _time span=1h
+| stats sum(sentBytes) as TotalSentBytes count as Sessions by _time, srcIpAddr, destIpAddr, destPort
+| where TotalSentBytes >= 524288000
+| sort - TotalSentBytes

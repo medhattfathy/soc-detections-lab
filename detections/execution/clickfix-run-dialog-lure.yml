@@ -54,13 +54,12 @@ platform_queries:
               ProcessIntegrityLevel, InitiatingProcessCommandLine
     | order by Timestamp desc
   crowdstrike: |
-    #event_simpleName=ProcessRollup2
-    | ParentBaseFileName=/^explorer\.exe$/i
-    | ImageFileName=/\\(powershell|pwsh|cmd|mshta)\.exe$/i
-    | CommandLine=/(https?:\/\/|\biex\b|\birm\b|\bcurl\b|DownloadString|-w\s+hidden|encodedcommand)/i
-    | regex(field="CommandLine", regex="(?<ReferencedUrl>https?://[^\\s\"']+)", strict=false)
-    | select([@timestamp, ComputerName, UserName, ParentBaseFileName, ImageFileName, ReferencedUrl, CommandLine])
-    | sort(@timestamp, order=desc)
+    event_simpleName=ProcessRollup2 ParentBaseFileName=explorer.exe
+    | where match(ImageFileName, "(?i)\\\\(powershell|pwsh|cmd|mshta)\.exe$")
+    | where match(CommandLine, "(?i)(https?://|\biex\b|\birm\b|\bcurl\b|DownloadString|-w\s+hidden|encodedcommand)")
+    | rex field=CommandLine "(?<ReferencedUrl>https?://[^\s\"']+)"
+    | table _time, ComputerName, UserName, ParentBaseFileName, ImageFileName, ReferencedUrl, CommandLine
+    | sort - _time
   fortisiem: |
     phEventCategory = 4
       AND eventType IN ("Win-Sysmon-1", "Win-Security-4688")

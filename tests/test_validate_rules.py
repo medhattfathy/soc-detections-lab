@@ -33,7 +33,7 @@ def sample_rule() -> dict:
         "detection": {"selection": {"Image|endswith": ["\\sample_bin.exe"]}, "condition": "selection"},
         "platform_queries": {
             "mde": "DeviceProcessEvents | take 10",
-            "crowdstrike": "#event_simpleName=ProcessRollup2",
+            "crowdstrike": "event_simpleName=ProcessRollup2 | head 10",
             "fortisiem": "phEventCategory = 4",
         },
         "falsepositives": ["Approved test utilities"],

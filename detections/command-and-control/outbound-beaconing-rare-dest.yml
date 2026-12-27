@@ -54,12 +54,14 @@ platform_queries:
               AvgDeltaSec = round(AvgDelta, 1), JitterRatio = round(JitterRatio, 3), ProcessList
     | order by JitterRatio asc, ConnCount desc
   crowdstrike: |
-    #event_simpleName=NetworkConnectIP4
-    | RemoteAddressIP4!=/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|127\.)/
-    | RemotePort!=53 AND RemotePort!=123
-    | groupBy([ComputerName, RemoteAddressIP4, RemotePort], function=[count(as=ConnCount), count(field=ContextBaseFileName, as=ProcHits), collect([ContextBaseFileName], limit=5)], span=24h)
-    | ConnCount >= 20
-    | sort(ConnCount, order=desc)
+    event_simpleName=NetworkConnectIP4
+    | where NOT cidrmatch("10.0.0.0/8", RemoteAddressIP4) AND NOT cidrmatch("192.168.0.0/16", RemoteAddressIP4) AND NOT cidrmatch("172.16.0.0/12", RemoteAddressIP4)
+    | where RemotePort!=53 AND RemotePort!=123
+    | eventstats dc(ComputerName) as HostCount by RemoteAddressIP4
+    | where HostCount <= 3
+    | stats count as ConnCount values(ContextBaseFileName) as Processes by ComputerName, RemoteAddressIP4, RemotePort, HostCount
+    | where ConnCount >= 20
+    | sort - ConnCount
   fortisiem: |
     -- FortiGate outbound traffic: periodic hits to rare external destination
     phEventCategory = 3
